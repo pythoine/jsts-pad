@@ -55,7 +55,6 @@ from PyQt6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
-    QPlainTextEdit,
     QSizePolicy,
     QSplitter,
     QStackedWidget,
@@ -69,6 +68,7 @@ from PyQt6.QtWidgets import (
 )
 
 from jsts_pad import APP_NAME, APP_VERSION
+from jsts_pad.appearance import migrate_appearance_theme
 from jsts_pad.document_profiles import (
     DOCUMENT_PROFILES,
     DOCUMENT_TYPE_ORDER,
@@ -82,13 +82,17 @@ from jsts_pad.library_catalog import (
     CURSOR_MARKER as SNIPPET_CURSOR_MARKER,
     LibrarySpec,
     MAX_CUSTOM_SNIPPETS,
+    MAX_SNIPPET_CATEGORY,
     MAX_SNIPPET_CHARACTERS,
     MAX_SNIPPET_DESCRIPTION,
     MAX_SNIPPET_NAME,
     builtins_for_language,
+    compose_library_insertion,
     normalise_custom_snippets,
     serialise_custom_snippets,
+    valid_custom_snippet_category,
 )
+from jsts_pad.text_safety import MAX_DOCUMENT_CHARACTERS
 from jsts_pad.templates import (
     BUILTIN_TEMPLATES,
     BUILTIN_TEMPLATE_BY_ID,
@@ -100,6 +104,7 @@ from jsts_pad.templates import (
     default_template_id,
     normalise_custom_templates,
     serialise_custom_templates,
+    validate_custom_template_fields,
 )
 from jsts_pad.code_editor import CodeEditor
 from jsts_pad.file_io import (
@@ -121,17 +126,19 @@ from jsts_pad.file_io import (
 )
 from jsts_pad.runtime_launcher import RuntimeLauncher
 from jsts_pad.runtime_paths import RuntimePaths
+from jsts_pad.preference_state import PersistenceFailureGuard, SharedPreferenceState
 
 MAX_FILE_SIZE = 25 * 1024 * 1024
 MAX_SEARCH_MATCHES = 10_000
 MAX_SEARCH_QUERY_CHARACTERS = 4096
-MAX_DOCUMENT_CHARACTERS = 25_000_000
 MAX_CONFIG_SIZE = 1024 * 1024
 SUPPORTED_JSTS_SUFFIXES = SUPPORTED_SOURCE_SUFFIXES
-GITHUB_URL = "https://github.com/brunonlinespace/jsts-pad"
+GITHUB_URL = "https://github.com/pythoine/jsts-pad"
 ISSUES_URL = f"{GITHUB_URL}/issues"
 JSTS_FILE_FILTER = SOURCE_FILE_FILTER
 OPEN_WINDOWS: set["JSTSPadWindow"] = set()
+PREFERENCE_STORES: dict[Path, SharedPreferenceState] = {}
+PREFERENCE_FAILURES = PersistenceFailureGuard()
 
 
 def app_dialog_title(subject: str) -> str:
@@ -353,6 +360,8 @@ class TemplateManagerDialog(QDialog):
         self.setWindowIcon(window.windowIcon())
         self.setModal(True)
         self.setMinimumSize(760, 560)
+        self._new_draft = False
+        self._draft_language: str | None = None
 
         layout = QVBoxLayout(self)
         header = QHBoxLayout()
@@ -370,10 +379,11 @@ class TemplateManagerDialog(QDialog):
         form = QFormLayout()
         self.name_edit = QLineEdit(self)
         self.name_edit.setMaxLength(MAX_TEMPLATE_NAME)
-        self.content_edit = QPlainTextEdit(self)
+        self.content_edit = CodeEditor(self, embedded=True)
         self.content_edit.setPlaceholderText(
             "Template text. Use [[cursor]] once to choose the initial caret position."
         )
+        self._configure_content_editor(self.language())
         form.addRow("Name:", self.name_edit)
         form.addRow("Template:", self.content_edit)
         layout.addLayout(form)
@@ -394,7 +404,7 @@ class TemplateManagerDialog(QDialog):
         close_box.rejected.connect(self.close)
         layout.addWidget(close_box)
 
-        self.language_combo.currentIndexChanged.connect(self.refresh)
+        self.language_combo.currentIndexChanged.connect(self._language_changed)
         self.template_list.itemSelectionChanged.connect(self._selection_changed)
         self.add_button.clicked.connect(self._add_custom)
         self.duplicate_button.clicked.connect(self._duplicate_selected)
@@ -406,12 +416,26 @@ class TemplateManagerDialog(QDialog):
         value = self.language_combo.currentData()
         return str(value) if value in DOCUMENT_PROFILES else "javascript"
 
+    def _configure_content_editor(self, language: str) -> None:
+        """Apply the owning window's source-editor presentation to this draft editor."""
+        self.content_edit.set_source_language(language)
+        self.content_edit.set_color_scheme("dark" if self.window.dark_editor else "light")
+        self.content_edit.set_line_numbers_visible(True)
+        self.content_edit.set_word_wrap_enabled(False)
+        self.content_edit.set_tab_width_spaces(self.window.tab_width_spaces)
+        self.content_edit.set_editor_font(self.window.editor.font())
+
+    def _language_changed(self, _index: int = -1) -> None:
+        self._configure_content_editor(self.language())
+        self.refresh()
+
     def selected_template_id(self) -> str | None:
         item = self.template_list.currentItem()
         value = item.data(Qt.ItemDataRole.UserRole) if item else None
         return str(value) if isinstance(value, str) else None
 
     def refresh(self) -> None:
+        self._configure_content_editor(self.language())
         selected_id = self.selected_template_id()
         self.template_list.blockSignals(True)
         self.template_list.clear()
@@ -427,6 +451,10 @@ class TemplateManagerDialog(QDialog):
         self._selection_changed()
 
     def _selection_changed(self) -> None:
+        self._new_draft = False
+        self._draft_language = None
+        self.language_combo.setEnabled(True)
+        self.add_button.setEnabled(True)
         spec = self.window.template_for_id(self.selected_template_id())
         if spec is None:
             self.name_edit.clear()
@@ -437,6 +465,7 @@ class TemplateManagerDialog(QDialog):
             self.delete_button.setEnabled(False)
             self.duplicate_button.setEnabled(False)
             return
+        self._configure_content_editor(spec.language)
         self.name_edit.setText(spec.name)
         self.content_edit.setPlainText(spec.content)
         editable = not spec.builtin
@@ -446,42 +475,72 @@ class TemplateManagerDialog(QDialog):
         self.delete_button.setEnabled(editable)
         self.duplicate_button.setEnabled(True)
 
+    def _begin_new_draft(self, language: str, name: str, content: str) -> None:
+        """Prepare an unsaved custom-template draft without touching shared state."""
+        self._new_draft = True
+        self._draft_language = language
+        self.language_combo.setEnabled(False)
+        self.add_button.setEnabled(False)
+        self.template_list.blockSignals(True)
+        self.template_list.clearSelection()
+        self.template_list.setCurrentRow(-1)
+        self.template_list.blockSignals(False)
+        self.name_edit.setEnabled(True)
+        self.content_edit.setEnabled(True)
+        self._configure_content_editor(language)
+        self.name_edit.setText(name)
+        self.content_edit.setPlainText(content)
+        self.save_button.setEnabled(True)
+        self.delete_button.setEnabled(False)
+        self.duplicate_button.setEnabled(False)
+        self.name_edit.setFocus()
+        self.name_edit.selectAll()
+
+    def _check_new_template_capacity(self) -> bool:
+        if len(self.window.custom_templates) < MAX_CUSTOM_TEMPLATES:
+            return True
+        QMessageBox.warning(
+            self,
+            app_dialog_title("Template Limit"),
+            f"At most {MAX_CUSTOM_TEMPLATES} custom templates are supported.",
+        )
+        return False
+
     def _add_custom(self) -> None:
-        try:
-            spec = self.window.add_custom_template(self.language())
-        except ValueError as error:
-            QMessageBox.warning(self, app_dialog_title("Template Limit"), str(error))
+        if not self._check_new_template_capacity():
             return
-        self.refresh()
-        for row in range(self.template_list.count()):
-            item = self.template_list.item(row)
-            if item.data(Qt.ItemDataRole.UserRole) == spec.template_id:
-                self.template_list.setCurrentRow(row)
-                self.name_edit.setFocus()
-                self.name_edit.selectAll()
-                break
+        self._begin_new_draft(self.language(), "Custom Template", "")
 
     def _duplicate_selected(self) -> None:
         source = self.window.template_for_id(self.selected_template_id())
-        if source is None:
+        if source is None or not self._check_new_template_capacity():
             return
-        try:
-            spec = self.window.add_custom_template(
-                source.language,
-                name=f"{source.name} Copy",
-                content=source.content,
-            )
-        except ValueError as error:
-            QMessageBox.warning(self, app_dialog_title("Template Limit"), str(error))
-            return
-        self.refresh()
-        for row in range(self.template_list.count()):
-            item = self.template_list.item(row)
-            if item.data(Qt.ItemDataRole.UserRole) == spec.template_id:
-                self.template_list.setCurrentRow(row)
-                break
+        suffix = " Copy"
+        base = source.name[: max(1, MAX_TEMPLATE_NAME - len(suffix))]
+        self._begin_new_draft(source.language, f"{base}{suffix}", source.content)
 
     def _save_selected(self) -> None:
+        if self._new_draft:
+            language = self._draft_language or self.language()
+            try:
+                spec = self.window.add_custom_template(
+                    language,
+                    name=self.name_edit.text(),
+                    content=self.content_edit.toPlainText(),
+                )
+            except ValueError as error:
+                QMessageBox.warning(self, app_dialog_title("Invalid Template"), str(error))
+                return
+            self._new_draft = False
+            self._draft_language = None
+            self.refresh()
+            for row in range(self.template_list.count()):
+                item = self.template_list.item(row)
+                if item.data(Qt.ItemDataRole.UserRole) == spec.template_id:
+                    self.template_list.setCurrentRow(row)
+                    break
+            return
+
         template_id = self.selected_template_id()
         if not template_id:
             return
@@ -541,8 +600,13 @@ class SnippetEditorDialog(QDialog):
             "Snippet source — use [[cursor]] to place the caret after insertion. "
             "When text is selected, snippets with a cursor marker wrap the selection.", self
         ))
-        self.content_edit = QPlainTextEdit(self)
-        self.content_edit.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.content_edit = CodeEditor(self, embedded=True)
+        self.content_edit.set_line_numbers_visible(True)
+        self.content_edit.set_word_wrap_enabled(False)
+        self.content_edit.set_tab_width_spaces(window.tab_width_spaces)
+        self.content_edit.set_editor_font(window.editor.font())
+        self.content_edit.set_color_scheme("dark" if window.dark_editor else "light")
+        self.language_combo.currentIndexChanged.connect(self._sync_editor_language)
         layout.addWidget(self.content_edit, 1)
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel, self
@@ -558,13 +622,20 @@ class SnippetEditorDialog(QDialog):
             self.name_input.setText(spec.label)
             self.category_input.setText(spec.category)
             self.description_input.setText(spec.description)
-            content = spec.opening + (SNIPPET_CURSOR_MARKER + spec.closing if spec.closing else "")
+            content = spec.opening + (SNIPPET_CURSOR_MARKER + spec.closing if spec.has_cursor_marker else "")
             self.content_edit.setPlainText(content)
         else:
             index = self.language_combo.findData(window.document_type)
             if index >= 0:
                 self.language_combo.setCurrentIndex(index)
             self.content_edit.setPlainText(SNIPPET_CURSOR_MARKER)
+        self._sync_editor_language()
+
+    def _sync_editor_language(self, _index: int = -1) -> None:
+        language = self.language_combo.currentData()
+        self.content_edit.set_source_language(
+            str(language) if language in DOCUMENT_PROFILES else "javascript"
+        )
 
     def values(self) -> tuple[str, str, str, str, str]:
         return (
@@ -574,6 +645,88 @@ class SnippetEditorDialog(QDialog):
             self.description_input.text().strip() or "Custom snippet",
             self.content_edit.toPlainText(),
         )
+
+
+class CustomSnippetManagerDialog(QDialog):
+    """Manage custom snippets by stable internal key rather than display label."""
+
+    def __init__(self, window: "JSTSPadWindow") -> None:
+        super().__init__(window)
+        self.window = window
+        self.setWindowTitle(app_dialog_title("Custom Snippets"))
+        self.setWindowIcon(window.windowIcon())
+        self.setModal(True)
+        self.setMinimumSize(620, 430)
+
+        layout = QVBoxLayout(self)
+        self.snippet_list = QListWidget(self)
+        layout.addWidget(self.snippet_list, 1)
+
+        actions = QHBoxLayout()
+        self.add_button = QPushButton("Add", self)
+        self.edit_button = QPushButton("Edit", self)
+        self.remove_button = QPushButton("Remove", self)
+        actions.addWidget(self.add_button)
+        actions.addWidget(self.edit_button)
+        actions.addWidget(self.remove_button)
+        actions.addStretch(1)
+        layout.addLayout(actions)
+
+        close_box = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
+        close_box.rejected.connect(self.close)
+        layout.addWidget(close_box)
+
+        self.snippet_list.itemSelectionChanged.connect(self._update_actions)
+        self.snippet_list.itemDoubleClicked.connect(lambda _item: self._edit_selected())
+        self.add_button.clicked.connect(self._add)
+        self.edit_button.clicked.connect(self._edit_selected)
+        self.remove_button.clicked.connect(self._remove_selected)
+        self.refresh()
+
+    def selected_key(self) -> str | None:
+        item = self.snippet_list.currentItem()
+        value = item.data(Qt.ItemDataRole.UserRole) if item else None
+        return str(value) if isinstance(value, str) else None
+
+    def refresh(self, *, select_key: str | None = None) -> None:
+        wanted = select_key or self.selected_key()
+        self.snippet_list.blockSignals(True)
+        self.snippet_list.clear()
+        for spec in self.window.custom_snippets:
+            if spec.language != self.window.document_type:
+                continue
+            item = QListWidgetItem(f"{spec.label} — {spec.category}")
+            item.setData(Qt.ItemDataRole.UserRole, spec.key)
+            item.setToolTip(spec.description)
+            self.snippet_list.addItem(item)
+            if spec.key == wanted:
+                self.snippet_list.setCurrentItem(item)
+        self.snippet_list.blockSignals(False)
+        if self.snippet_list.currentItem() is None and self.snippet_list.count():
+            self.snippet_list.setCurrentRow(0)
+        self._update_actions()
+
+    def _update_actions(self) -> None:
+        enabled = self.selected_key() is not None
+        self.edit_button.setEnabled(enabled)
+        self.remove_button.setEnabled(enabled)
+
+    def _add(self) -> None:
+        before = {spec.key for spec in self.window.custom_snippets}
+        if not self.window.add_custom_snippet():
+            return
+        created = next((spec.key for spec in self.window.custom_snippets if spec.key not in before), None)
+        self.refresh(select_key=created)
+
+    def _edit_selected(self) -> None:
+        key = self.selected_key()
+        if key and self.window.edit_custom_snippet(key):
+            self.refresh(select_key=key)
+
+    def _remove_selected(self) -> None:
+        key = self.selected_key()
+        if key and self.window.remove_custom_snippet(key):
+            self.refresh()
 
 
 class LibraryPanel(QWidget):
@@ -885,7 +1038,7 @@ class LibraryPanel(QWidget):
             return
         self.details.setText(
             f"{spec.label}  •  {spec.category}\n{spec.description}\n"
-            f"Insertion: {spec.opening}{'…' + spec.closing if spec.closing else ''}"
+            f"Insertion: {spec.opening}{'…' + spec.closing if spec.has_cursor_marker else ''}"
         )
         self.favourite_button.setText(
             "Remove from My Favourites"
@@ -950,7 +1103,12 @@ class LibraryDialog(QDialog):
 class JSTSPadWindow(QMainWindow):
     """One independent JSTS Pad document window."""
 
-    def __init__(self, initial_file: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        initial_file: str | Path | None = None,
+        *,
+        appearance_override: str | None = None,
+    ) -> None:
         super().__init__()
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         register_window(self)
@@ -997,25 +1155,27 @@ class JSTSPadWindow(QMainWindow):
         self.runtime_launcher.launch_error.connect(self._show_launch_error)
         self.runtime_launcher.status_message.connect(self.show_status)
 
-        self.appimage_theme_files = self.runtime_paths.appimage_theme_paths
-        self.appimage_theme_available = bool(self.appimage_theme_files)
-        requested_theme = os.environ.get(
-            "JSTS_PAD_APPIMAGE_THEME",
-            "",
-        ).strip().lower()
-        self.appimage_theme_override = (
-            requested_theme
-            if requested_theme in ("dark", "light", "system")
+        self.appearance_theme_files = self.runtime_paths.appearance_theme_paths
+        self.appearance_theme_available = bool(self.appearance_theme_files)
+        application = QApplication.instance()
+        inherited_override = (
+            application.property("jsts_pad_appearance_override")
+            if application is not None
+            else None
+        )
+        requested_override = appearance_override or inherited_override
+        self.appearance_theme_override = (
+            str(requested_override)
+            if requested_override in ("dark", "light", "system")
             else None
         )
 
         self.config_file = self.runtime_paths.config_path
         self._load_preferences()
-        if self.appimage_theme_available:
-            self.apply_appimage_theme(
-                self.effective_appimage_theme(),
-                update_actions=False,
-            )
+        self.apply_appearance_theme(
+            self.effective_appearance_theme(),
+            update_actions=False,
+        )
 
         self.resize(940, 650)
         self.setMinimumSize(680, 440)
@@ -1028,7 +1188,10 @@ class JSTSPadWindow(QMainWindow):
         self._update_edit_action_state()
 
         if initial_file is not None:
-            self.load_file(initial_file, check_changes=False)
+            if not self.load_file(initial_file, check_changes=False):
+                # A failed command-line/startup open must land in the same
+                # canonical no-document UI state every time.
+                self._show_start_panel()
         else:
             self._handle_startup_without_file()
 
@@ -1036,7 +1199,7 @@ class JSTSPadWindow(QMainWindow):
     # Preferences
     # ------------------------------------------------------------------
 
-    def _load_preferences(self) -> None:
+    def _set_preference_defaults(self) -> None:
         self.word_wrap = False
         self.show_line_numbers = True
         self.show_status_bar = True
@@ -1050,7 +1213,7 @@ class JSTSPadWindow(QMainWindow):
         self.font_weight = int(QFont.Weight.Normal)
         self.font_italic = False
         self.tab_width_spaces = 4
-        self.appimage_theme = "dark"
+        self.appearance_theme = "system"
         self.dark_editor = True
         self.favourite_library_items: set[str] = set()
         self.custom_snippets: list[LibrarySpec] = []
@@ -1058,26 +1221,7 @@ class JSTSPadWindow(QMainWindow):
         self.default_new_template = ""
         self.custom_templates: list[TemplateSpec] = []
 
-        config_source = self.config_file
-
-        try:
-            raw_config, _snapshot = read_regular_file(
-                config_source,
-                MAX_CONFIG_SIZE,
-                follow_symlinks=False,
-            )
-            loaded = json.loads(raw_config.decode("utf-8"))
-        except (
-            FileNotFoundError,
-            FileTooLargeError,
-            UnsupportedFileError,
-            UnicodeDecodeError,
-            OSError,
-            ValueError,
-            TypeError,
-            json.JSONDecodeError,
-        ):
-            return
+    def _apply_preference_mapping(self, loaded: dict[str, object]) -> None:
         if not isinstance(loaded, dict):
             return
 
@@ -1097,11 +1241,11 @@ class JSTSPadWindow(QMainWindow):
             value = loaded.get(key, default)
             return value if isinstance(value, bool) else default
 
-        self.word_wrap = boolean_value("word_wrap", False)
-        self.show_line_numbers = boolean_value("show_line_numbers", True)
-        self.show_status_bar = boolean_value("show_status_bar", True)
-        self.use_app_menu = boolean_value("use_app_menu", True)
-        self.layout_mode = bounded_int("layout_mode", 1, 1, 4)
+        self.word_wrap = boolean_value("word_wrap", self.word_wrap)
+        self.show_line_numbers = boolean_value("show_line_numbers", self.show_line_numbers)
+        self.show_status_bar = boolean_value("show_status_bar", self.show_status_bar)
+        self.use_app_menu = boolean_value("use_app_menu", self.use_app_menu)
+        self.layout_mode = bounded_int("layout_mode", self.layout_mode, 1, 4)
         sidebar_position = loaded.get("library_sidebar_position")
         if sidebar_position in ("disabled", "left", "right"):
             self.library_sidebar_position = str(sidebar_position)
@@ -1111,26 +1255,20 @@ class JSTSPadWindow(QMainWindow):
         family = loaded.get("font_family")
         if isinstance(family, str) and family.strip():
             self.font_family = family.strip()
-        self.font_size = bounded_int("font_size", 10, 6, 72)
+        self.font_size = bounded_int("font_size", self.font_size, 6, 72)
         self.font_weight = bounded_int(
             "font_weight",
-            int(QFont.Weight.Normal),
+            self.font_weight,
             int(QFont.Weight.Thin),
             int(QFont.Weight.Black),
         )
-        self.font_italic = boolean_value("font_italic", False)
-        self.tab_width_spaces = bounded_int("tab_width_spaces", 4, 1, 16)
-        self.dark_editor = boolean_value("dark_editor", True)
-        saved_appimage_theme = str(loaded.get("appimage_theme", "")).lower()
-        if saved_appimage_theme in ("dark", "light"):
-            self.appimage_theme = saved_appimage_theme
-        else:
-            # Import the short-lived boolean preference used by r1-r16.
-            self.appimage_theme = (
-                "dark"
-                if boolean_value("appimage_dark_mode", True)
-                else "light"
-            )
+        self.font_italic = boolean_value("font_italic", self.font_italic)
+        self.tab_width_spaces = bounded_int("tab_width_spaces", self.tab_width_spaces, 1, 16)
+        self.dark_editor = boolean_value("dark_editor", self.dark_editor)
+        self.appearance_theme = migrate_appearance_theme(
+            loaded,
+            running_as_appimage=self.runtime_paths.running_as_appimage,
+        )
 
         favourite_values = loaded.get("favourite_library_items", [])
         if isinstance(favourite_values, list):
@@ -1138,21 +1276,22 @@ class JSTSPadWindow(QMainWindow):
                 value for value in favourite_values
                 if isinstance(value, str) and len(value) <= 180
             }
-        self.custom_snippets = normalise_custom_snippets(loaded.get("custom_snippets", []))
+        if "custom_snippets" in loaded:
+            self.custom_snippets = normalise_custom_snippets(loaded.get("custom_snippets", []))
 
-        default_type = loaded.get("default_new_type", "ask")
+        default_type = loaded.get("default_new_type", self.default_new_type)
         if default_type in {"ask", *DOCUMENT_TYPE_ORDER}:
             self.default_new_type = str(default_type)
-        default_template = loaded.get("default_new_template", "")
+        default_template = loaded.get("default_new_template", self.default_new_template)
         if isinstance(default_template, str) and len(default_template) <= 160:
             self.default_new_template = default_template
-        self.custom_templates = normalise_custom_templates(
-            loaded.get("custom_templates", [])
-        )
+        if "custom_templates" in loaded:
+            self.custom_templates = normalise_custom_templates(
+                loaded.get("custom_templates", [])
+            )
 
-
-    def _save_preferences(self) -> None:
-        data = {
+    def _preference_payload(self) -> dict[str, object]:
+        return {
             "word_wrap": self.word_wrap,
             "show_line_numbers": self.show_line_numbers,
             "show_status_bar": self.show_status_bar,
@@ -1166,17 +1305,84 @@ class JSTSPadWindow(QMainWindow):
             "font_italic": self.font_italic,
             "tab_width_spaces": self.tab_width_spaces,
             "dark_editor": self.dark_editor,
-            # Preserve the AppImage choice even when source/portable mode saves
-            # other preferences; those modes still do not apply or expose it.
-            "appimage_theme": self.appimage_theme,
+            "appearance_theme": self.appearance_theme,
             "favourite_library_items": sorted(self.favourite_library_items),
             "custom_snippets": serialise_custom_snippets(self.custom_snippets),
             "default_new_type": self.default_new_type,
             "default_new_template": self.default_new_template,
             "custom_templates": serialise_custom_templates(self.custom_templates),
         }
+
+    def _read_preference_file(self) -> dict[str, object]:
+        try:
+            raw_config, _snapshot = read_regular_file(
+                self.config_file,
+                MAX_CONFIG_SIZE,
+                follow_symlinks=False,
+            )
+            loaded = json.loads(raw_config.decode("utf-8"))
+        except (
+            FileNotFoundError,
+            FileTooLargeError,
+            UnsupportedFileError,
+            UnicodeDecodeError,
+            OSError,
+            ValueError,
+            TypeError,
+            json.JSONDecodeError,
+        ):
+            return {}
+        return loaded if isinstance(loaded, dict) else {}
+
+    def _load_preferences(self) -> None:
+        self._set_preference_defaults()
+        store = PREFERENCE_STORES.get(self.config_file)
+        if store is None:
+            self._apply_preference_mapping(self._read_preference_file())
+            store = SharedPreferenceState(self._preference_payload())
+            PREFERENCE_STORES[self.config_file] = store
+        else:
+            self._apply_preference_mapping(store.snapshot())
+        self._preference_snapshot = store.snapshot()
+
+    def _receive_shared_preferences(self, payload: dict[str, object]) -> None:
+        """Adopt the authoritative application preferences after another window saves."""
+        self._apply_preference_mapping(payload)
+        self._preference_snapshot = dict(payload)
+        if not hasattr(self, "editor"):
+            return
+        self._apply_preferences()
+        self._refresh_templates_menu()
+        self._refresh_start_templates()
+        self._refresh_favourites_menu()
+        self._refresh_library_views()
+
+    def _save_preferences(self) -> None:
+        store = PREFERENCE_STORES.get(self.config_file)
+        if store is None:
+            store = SharedPreferenceState(self._preference_payload())
+            PREFERENCE_STORES[self.config_file] = store
+            self._preference_snapshot = store.snapshot()
+
+        merged, changed = store.commit(
+            self._preference_payload(),
+            getattr(self, "_preference_snapshot", {}),
+        )
+        retry_failed_write = PREFERENCE_FAILURES.is_failed(self.config_file)
+        if not changed and not retry_failed_write:
+            return
+
+        # Re-read the latest file so unknown/future keys are preserved while
+        # authoritative JSTS keys are merged from the shared in-process state.
+        data = self._read_preference_file()
+        data.update(merged)
+        # Legacy AppImage-only theme keys are import-only after 0.2.6.
+        data.pop("appimage_theme", None)
+        data.pop("appimage_dark_mode", None)
+
         temporary: Path | None = None
         descriptor: int | None = None
+        persistence_error: OSError | None = None
         try:
             ensure_private_directory(self.config_file.parent)
             descriptor, raw_path = tempfile.mkstemp(
@@ -1197,8 +1403,8 @@ class JSTSPadWindow(QMainWindow):
             os.replace(temporary, self.config_file)
             temporary = None
             fsync_directory(self.config_file.parent)
-        except OSError:
-            pass
+        except OSError as error:
+            persistence_error = error
         finally:
             if descriptor is not None:
                 try:
@@ -1210,6 +1416,27 @@ class JSTSPadWindow(QMainWindow):
                     temporary.unlink()
                 except OSError:
                     pass
+
+        if persistence_error is None:
+            PREFERENCE_FAILURES.record_success(self.config_file)
+        elif PREFERENCE_FAILURES.record_failure(self.config_file):
+            self._show_preference_persistence_error(persistence_error)
+
+        # Every open window adopts the merged in-process state even when disk
+        # persistence failed. A later successful save retries the latest
+        # authoritative state rather than rolling the session back.
+        for window in tuple(OPEN_WINDOWS):
+            if getattr(window, "config_file", None) == self.config_file:
+                window._receive_shared_preferences(merged)
+
+    def _show_preference_persistence_error(self, error: OSError) -> None:
+        QMessageBox.warning(
+            self,
+            app_dialog_title("Preferences Not Saved"),
+            "JSTS Pad could not save its preferences or Library data. "
+            "Your current session remains usable, but the latest changes may "
+            f"not survive a restart.\n\n{error}",
+        )
 
     # ------------------------------------------------------------------
     # UI
@@ -1564,12 +1791,11 @@ class JSTSPadWindow(QMainWindow):
         icon = QIcon.fromTheme(theme_name)
         if icon.isNull():
             icon = self.style().standardIcon(fallback)
-        if self.appimage_theme_available:
-            theme = self.effective_appimage_theme()
-            if theme == "dark":
-                return self._tint_icon(icon, QColor("#eff0f1"))
-            if theme == "light":
-                return self._tint_icon(icon, QColor("#232629"))
+        theme = self.effective_appearance_theme()
+        if theme == "dark":
+            return self._tint_icon(icon, QColor("#eff0f1"))
+        if theme == "light":
+            return self._tint_icon(icon, QColor("#232629"))
         return icon
 
     def _refresh_search_icons(self) -> None:
@@ -1876,18 +2102,21 @@ class JSTSPadWindow(QMainWindow):
             "Use the dark editor canvas and matching syntax palette; "
             "turn off for the light editor palette."
         )
-        self.appimage_dark_action: QAction | None = None
-        if self.appimage_theme_available:
-            self.appimage_dark_action = self._add_action(
-                self.view_menu,
-                "Dark Mode",
-                self.toggle_appimage_dark_mode,
+        self.appearance_menu = self.view_menu.addMenu("Appearance")
+        self.appearance_group = QActionGroup(self)
+        self.appearance_group.setExclusive(True)
+        self.appearance_actions: dict[str, QAction] = {}
+        for theme, label in (("system", "System"), ("dark", "Dark"), ("light", "Light")):
+            action = self._add_action(
+                self.appearance_menu,
+                label,
+                lambda checked=False, value=theme: self.set_appearance_theme(value),
                 checkable=True,
             )
-            self.appimage_dark_action.setToolTip(
-                "Use the AppImage-only Breeze-inspired dark theme; "
-                "turn off for light mode."
-            )
+            self.appearance_group.addAction(action)
+            self.appearance_actions[theme] = action
+        for theme in ("dark", "light"):
+            self.appearance_actions[theme].setEnabled(self.appearance_theme_available)
         self._add_action(self.view_menu, "Display Font...", self.choose_font)
 
     def _make_library_menu(self) -> None:
@@ -1939,22 +2168,37 @@ class JSTSPadWindow(QMainWindow):
         about_action.setMenuRole(QAction.MenuRole.AboutRole)
 
     def _apply_preferences(self) -> None:
-        self.wrap_action.setChecked(self.word_wrap)
-        self.line_numbers_action.setChecked(self.show_line_numbers)
-        self.app_menu_action.setChecked(self.use_app_menu)
-        self.status_bar_action.setChecked(self.show_status_bar)
-        self.view_only_action.setChecked(self.view_only)
-        self.dark_editor_action.setChecked(self.dark_editor)
-        if self.appimage_dark_action is not None:
-            self.appimage_dark_action.setChecked(
-                self.effective_appimage_theme() == "dark"
-            )
+        # Applying an authoritative shared-state snapshot must never re-enter
+        # user-facing toggle handlers and create a second preference commit.
+        checked_actions = (
+            (self.wrap_action, self.word_wrap),
+            (self.line_numbers_action, self.show_line_numbers),
+            (self.app_menu_action, self.use_app_menu),
+            (self.status_bar_action, self.show_status_bar),
+            (self.view_only_action, self.view_only),
+            (self.dark_editor_action, self.dark_editor),
+        )
+        for action, checked in checked_actions:
+            action.blockSignals(True)
+            action.setChecked(checked)
+            action.blockSignals(False)
+        effective_theme = self.effective_appearance_theme()
+        for theme, action in self.appearance_actions.items():
+            action.blockSignals(True)
+            action.setChecked(theme == effective_theme)
+            action.blockSignals(False)
         for mode, action in self.layout_actions.items():
+            action.blockSignals(True)
             action.setChecked(mode == self.layout_mode)
+            action.blockSignals(False)
         for position, action in self.library_sidebar_actions.items():
+            action.blockSignals(True)
             action.setChecked(position == self.library_sidebar_position)
+            action.blockSignals(False)
         for mode, action in self.drop_behaviour_actions.items():
+            action.blockSignals(True)
             action.setChecked(mode == self.drop_open_mode)
+            action.blockSignals(False)
         self.editor.set_word_wrap_enabled(self.word_wrap)
         self.editor.set_line_numbers_visible(self.show_line_numbers)
         self.editor.set_tab_width_spaces(self.tab_width_spaces)
@@ -2252,19 +2496,20 @@ class JSTSPadWindow(QMainWindow):
         self.editor.set_editor_font(selected)
         self._save_preferences()
 
-    def effective_appimage_theme(self) -> str:
-        """Return the one-launch override or the saved AppImage choice."""
-        return self.appimage_theme_override or self.appimage_theme
+    def effective_appearance_theme(self) -> str:
+        """Return the one-launch override or the saved application appearance."""
+        theme = self.appearance_theme_override or self.appearance_theme
+        if theme in ("dark", "light") and not self.appearance_theme_available:
+            return "system"
+        return theme if theme in ("system", "dark", "light") else "system"
 
-    def apply_appimage_theme(
+    def apply_appearance_theme(
         self,
         theme: str,
         *,
         update_actions: bool = True,
     ) -> None:
-        """Apply bundled AppImage QSS without changing portable/source builds."""
-        if not self.appimage_theme_available:
-            return
+        """Apply application-owned System/Dark/Light chrome consistently."""
         if theme not in ("dark", "light", "system"):
             return
 
@@ -2287,7 +2532,7 @@ class JSTSPadWindow(QMainWindow):
             if restored_style is not None:
                 application.setStyle(restored_style)
         else:
-            stylesheet_path = self.appimage_theme_files.get(theme)
+            stylesheet_path = self.appearance_theme_files.get(theme)
             if stylesheet_path is None:
                 return
             try:
@@ -2300,26 +2545,27 @@ class JSTSPadWindow(QMainWindow):
             application.setStyleSheet(stylesheet)
 
         for window in tuple(OPEN_WINDOWS):
-            if update_actions:
-                action = window.appimage_dark_action
-                if action is not None:
+            if update_actions and hasattr(window, "appearance_actions"):
+                for value, action in window.appearance_actions.items():
                     action.blockSignals(True)
-                    action.setChecked(theme == "dark")
+                    action.setChecked(value == theme)
                     action.blockSignals(False)
-                window._refresh_search_icons()
+            window._refresh_search_icons()
 
-    def toggle_appimage_dark_mode(self, checked: bool) -> None:
-        """Switch every AppImage window between bundled dark and light QSS."""
-        if not self.appimage_theme_available:
+    def set_appearance_theme(self, theme: str) -> None:
+        """Persist one application-owned appearance choice for every window."""
+        if theme not in ("system", "dark", "light"):
             return
-        selected_theme = "dark" if checked else "light"
-
-        # A menu choice takes precedence over a launch-only override.
-        os.environ.pop("JSTS_PAD_APPIMAGE_THEME", None)
+        if theme in ("dark", "light") and not self.appearance_theme_available:
+            self.show_status("Dark/Light appearance resources are unavailable; using System.")
+            theme = "system"
+        application = QApplication.instance()
+        if application is not None:
+            application.setProperty("jsts_pad_appearance_override", None)
         for window in tuple(OPEN_WINDOWS):
-            window.appimage_theme = selected_theme
-            window.appimage_theme_override = None
-        self.apply_appimage_theme(selected_theme)
+            window.appearance_theme = theme
+            window.appearance_theme_override = None
+        self.apply_appearance_theme(theme)
         self._save_preferences()
 
     # ------------------------------------------------------------------
@@ -2410,15 +2656,16 @@ class JSTSPadWindow(QMainWindow):
         name: str = "Custom Template",
         content: str = "",
     ) -> TemplateSpec:
-        if language not in DOCUMENT_PROFILES:
-            language = "javascript"
         if len(self.custom_templates) >= MAX_CUSTOM_TEMPLATES:
             raise ValueError(f"At most {MAX_CUSTOM_TEMPLATES} custom templates are supported.")
+        language, clean_name, content = validate_custom_template_fields(
+            language, name, content
+        )
         spec = TemplateSpec(
             f"user:{uuid.uuid4().hex}",
             language,
-            name[:MAX_TEMPLATE_NAME].strip() or "Custom Template",
-            content[:MAX_TEMPLATE_CHARACTERS],
+            clean_name,
+            content,
             builtin=False,
         )
         self.custom_templates.append(spec)
@@ -2428,17 +2675,12 @@ class JSTSPadWindow(QMainWindow):
         return spec
 
     def update_custom_template(self, template_id: str, name: str, content: str) -> None:
-        clean_name = name.strip()
-        if not clean_name:
-            raise ValueError("Template name cannot be empty.")
-        if len(clean_name) > MAX_TEMPLATE_NAME:
-            raise ValueError(f"Template names are limited to {MAX_TEMPLATE_NAME} characters.")
-        if len(content) > MAX_TEMPLATE_CHARACTERS:
-            raise ValueError(
-                f"Template content is limited to {MAX_TEMPLATE_CHARACTERS:,} characters."
-            )
-        if content.count(CURSOR_MARKER) > 1:
-            raise ValueError("Use [[cursor]] at most once in a template.")
+        existing = self.template_for_id(template_id)
+        if existing is None or existing.builtin:
+            raise ValueError("The custom template no longer exists.")
+        _language, clean_name, content = validate_custom_template_fields(
+            existing.language, name, content
+        )
         for index, spec in enumerate(self.custom_templates):
             if spec.template_id == template_id:
                 self.custom_templates[index] = TemplateSpec(
@@ -3889,17 +4131,20 @@ class JSTSPadWindow(QMainWindow):
             return False
         cursor = self.editor.textCursor()
         selected = cursor.selectedText().replace("\u2029", "\n") if cursor.hasSelection() else ""
+        insertion, move_left = compose_library_insertion(spec, selected)
+        if not self.editor.can_insert_text(insertion, cursor):
+            self.show_status(
+                "Library insertion would exceed JSTS Pad's document safety limit."
+            )
+            return False
         cursor.beginEditBlock()
-        if spec.closing:
-            cursor.insertText(spec.opening + selected + spec.closing)
-            if not selected:
-                cursor.movePosition(
-                    QTextCursor.MoveOperation.Left,
-                    QTextCursor.MoveMode.MoveAnchor,
-                    len(spec.closing),
-                )
-        else:
-            cursor.insertText(spec.opening)
+        cursor.insertText(insertion)
+        if move_left:
+            cursor.movePosition(
+                QTextCursor.MoveOperation.Left,
+                QTextCursor.MoveMode.MoveAnchor,
+                move_left,
+            )
         cursor.endEditBlock()
         self.editor.setTextCursor(cursor)
         self.editor.setFocus()
@@ -3960,15 +4205,25 @@ class JSTSPadWindow(QMainWindow):
         if len(name) > MAX_SNIPPET_NAME:
             QMessageBox.warning(self, app_dialog_title("Custom Snippet"), "The snippet name is too long.")
             return None
+        if not valid_custom_snippet_category(category):
+            QMessageBox.warning(
+                self,
+                app_dialog_title("Custom Snippet"),
+                f"The snippet category must be 1–{MAX_SNIPPET_CATEGORY} characters and cannot be All or Favourites.",
+            )
+            return None
         if len(description) > MAX_SNIPPET_DESCRIPTION or len(content) > MAX_SNIPPET_CHARACTERS:
             QMessageBox.warning(self, app_dialog_title("Custom Snippet"), "The snippet exceeds the configured safety limits.")
             return None
         key = existing_key or f"user:{uuid.uuid4().hex}"
-        if SNIPPET_CURSOR_MARKER in content:
+        has_cursor_marker = SNIPPET_CURSOR_MARKER in content
+        if has_cursor_marker:
             opening, closing = content.split(SNIPPET_CURSOR_MARKER, 1)
         else:
             opening, closing = content, ""
-        return LibrarySpec(key, language, name, category, opening, closing, description, False)
+        return LibrarySpec(
+            key, language, name, category, opening, closing, description, False, has_cursor_marker
+        )
 
     def add_custom_snippet(self) -> bool:
         if len(self.custom_snippets) >= MAX_CUSTOM_SNIPPETS:
@@ -4026,26 +4281,8 @@ class JSTSPadWindow(QMainWindow):
         return True
 
     def manage_custom_snippets(self) -> None:
-        language_specs = [spec for spec in self.custom_snippets if spec.language == self.document_type]
-        if not language_specs:
-            answer = QMessageBox.question(
-                self,
-                app_dialog_title("Custom Snippets"),
-                f"There are no custom {profile_for_key(self.document_type).short_label} snippets yet. Add one?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.Yes,
-            )
-            if answer == QMessageBox.StandardButton.Yes:
-                self.add_custom_snippet()
-            return
-        labels = [spec.label for spec in language_specs]
-        selected, accepted = QInputDialog.getItem(
-            self, app_dialog_title("Custom Snippets"), "Choose a snippet to edit:", labels, 0, False
-        )
-        if not accepted:
-            return
-        index = labels.index(selected)
-        self.edit_custom_snippet(language_specs[index].key)
+        dialog = CustomSnippetManagerDialog(self)
+        dialog.exec()
 
     def toggle_library_visibility(self) -> None:
         """Toggle the Library using the placement selected under View."""
@@ -4279,25 +4516,8 @@ class JSTSPadWindow(QMainWindow):
         dialog.exec()
 
     def _documentation_path(self) -> Path | None:
-        """Locate the bundled README in source, frozen and AppImage modes."""
-        candidates = [
-            self.runtime_paths.package_root / "docs" / "README.md",
-            Path(__file__).resolve().parent / "docs" / "README.md",
-        ]
-        appdir = os.environ.get("APPDIR", "").strip()
-        if appdir:
-            candidates.append(
-                Path(appdir) / "usr" / "share" / "doc" / "jsts-pad" / "README.md"
-            )
-        seen: set[Path] = set()
-        for candidate in candidates:
-            path = absolute_user_path(candidate)
-            if path in seen:
-                continue
-            seen.add(path)
-            if path.is_file():
-                return path
-        return None
+        """Locate the canonical public root README in every runtime mode."""
+        return self.runtime_paths.documentation_path
 
     def open_documentation(self) -> bool:
         """Open the bundled README with the host desktop application."""
@@ -4423,6 +4643,7 @@ class JSTSPadWindow(QMainWindow):
                 ("Duplicate Line / Selection", "Ctrl+D"),
                 ("Delete Line", "Ctrl+Shift+K"),
                 ("Select All", "Ctrl+A"),
+                ("Insert / Overwrite Mode", "Insert"),
             ),
         )
         middle_column.addStretch(1)
@@ -4434,6 +4655,7 @@ class JSTSPadWindow(QMainWindow):
                 ("Find", "Ctrl+F"),
                 ("Next Match", "F3"),
                 ("Previous Match", "Shift+F3"),
+                ("Clear Find", "Esc"),
                 ("Replace", "Ctrl+H"),
                 ("Go To Line", "Ctrl+G"),
             ),
@@ -4648,9 +4870,15 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("files", nargs="*", help="JavaScript, TypeScript, JSX or TSX source files to open")
     parser.add_argument("--version", action="version", version=f"{APP_NAME} {APP_VERSION}")
     parser.add_argument(
+        "--appearance",
+        choices=("system", "dark", "light"),
+        help="Override application appearance for this launch without saving it.",
+    )
+    parser.add_argument(
         "--appimage-theme",
-        choices=("dark", "light", "system"),
-        help="Override AppImage chrome theme for this launch.",
+        dest="appearance",
+        choices=("system", "dark", "light"),
+        help=argparse.SUPPRESS,
     )
     parser.add_argument(
         "--jsts-pad-smoke-test",
@@ -4662,8 +4890,6 @@ def parse_arguments(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     arguments = parse_arguments(sys.argv[1:] if argv is None else argv)
-    if arguments.appimage_theme:
-        os.environ["JSTS_PAD_APPIMAGE_THEME"] = arguments.appimage_theme
     application = QApplication(sys.argv[:1])
     application.setApplicationName(APP_NAME)
     application.setApplicationVersion(APP_VERSION)
@@ -4677,6 +4903,7 @@ def main(argv: list[str] | None = None) -> int:
         application.setWindowIcon(QIcon(str(runtime_paths.icon_path)))
     application.setProperty("jsts_pad_original_palette", QPalette(application.palette()))
     application.setProperty("jsts_pad_original_style", application.style().objectName())
+    application.setProperty("jsts_pad_appearance_override", arguments.appearance)
 
     valid_files = [
         absolute_user_path(value)
@@ -4688,18 +4915,21 @@ def main(argv: list[str] | None = None) -> int:
         for value in arguments.files
         if Path(value).suffix.casefold() not in SUPPORTED_JSTS_SUFFIXES
     ]
-    window = JSTSPadWindow(valid_files[0] if valid_files else None)
+    window = JSTSPadWindow(
+        valid_files[0] if valid_files else None,
+        appearance_override=arguments.appearance,
+    )
     if arguments.jsts_pad_smoke_test:
-        requested_smoke_theme = os.environ.get("JSTS_PAD_APPIMAGE_THEME", "").strip().lower()
+        requested_smoke_theme = arguments.appearance
         if requested_smoke_theme in {"dark", "light", "system"}:
-            if not window.appimage_theme_available:
-                print("GUI smoke theme check failed: packaged AppImage theme assets are unavailable.", file=sys.stderr, flush=True)
+            if requested_smoke_theme in {"dark", "light"} and not window.appearance_theme_available:
+                print("GUI smoke theme check failed: application appearance assets are unavailable.", file=sys.stderr, flush=True)
                 window.close()
                 return 1
-            if window.effective_appimage_theme() != requested_smoke_theme:
+            if window.effective_appearance_theme() != requested_smoke_theme:
                 print(
                     f"GUI smoke theme check failed: expected {requested_smoke_theme}, "
-                    f"got {window.effective_appimage_theme()}.",
+                    f"got {window.effective_appearance_theme()}.",
                     file=sys.stderr,
                     flush=True,
                 )
@@ -4716,13 +4946,13 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             if requested_smoke_theme == "system" and stylesheet_active:
                 print(
-                    "GUI smoke theme check failed: system mode retained a bundled stylesheet.",
+                    "GUI smoke theme check failed: system mode retained an application stylesheet.",
                     file=sys.stderr,
                     flush=True,
                 )
                 window.close()
                 return 1
-            print(f"GUI smoke theme check passed: {requested_smoke_theme}.", flush=True)
+            print(f"GUI smoke appearance check passed: {requested_smoke_theme}.", flush=True)
         window.show()
         smoke_completed = False
 
@@ -4740,7 +4970,7 @@ def main(argv: list[str] | None = None) -> int:
 
     extra_windows: list[JSTSPadWindow] = []
     for path in valid_files[1:]:
-        extra = JSTSPadWindow(path)
+        extra = JSTSPadWindow(path, appearance_override=arguments.appearance)
         if extra.file_path is not None:
             extra_windows.append(extra)
         else:

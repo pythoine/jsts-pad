@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/brunonlinespace/jsts-pad">
+  <a href="https://github.com/pythoine/jsts-pad">
     <img
       src="jsts_pad/assets/icons/jsts-pad-256.png"
       alt="JSTS Pad"
@@ -14,9 +14,9 @@
 
 JSTS Pad is a lightweight standalone source editor for the JavaScript family, built with Python and PyQt6. It focuses on direct editing of ordinary JavaScript, TypeScript, JSX and TSX files, with language-aware syntax colouring, code-oriented editing, reusable templates and a searchable insertion Library.
 
-Current release: **0.1.3**
+Current release: **0.2.9**
 
-Repository: <https://github.com/brunonlinespace/jsts-pad>
+Repository: <https://github.com/pythoine/jsts-pad>
 
 ## What JSTS Pad is
 
@@ -32,11 +32,6 @@ Supported filename extensions are:
 Documents remain ordinary source files on disk. JSTS Pad does not introduce a private document format or workspace database.
 
 JSTS Pad deliberately stops at editing. It does **not** execute JavaScript or TypeScript, bundle Node or npm, run a compiler, provide a debugger or language server, perform automatic linting or structure validation, embed a terminal, or manage projects/workspaces.
-
-<p align="center">
-  <img src="https://github.com/brunonlinespace/brunonlinespace/blob/cbe8f52879beac3607066c55d28c25dd3a9f5da4/suite-pythoine/screenshots-jsts-pad/screenshot-jsts-launcher.png" alt="Launcher" width="400"/>
-  <img src="https://github.com/brunonlinespace/brunonlinespace/blob/cbe8f52879beac3607066c55d28c25dd3a9f5da4/suite-pythoine/screenshots-jsts-pad/screenshot-jsts-editor.png" alt="Editor" width="400"/>
-</p>
 
 ## Highlights
 
@@ -294,9 +289,9 @@ The editor palette is independent from application chrome.
 The Linux AppImage additionally provides Breeze-inspired dark/light application styling through **View → Dark Mode**. One-launch AppImage theme overrides are also available:
 
 ```bash
-./JSTS-Pad-0.1.3-x86_64.AppImage --appimage-theme=dark
-./JSTS-Pad-0.1.3-x86_64.AppImage --appimage-theme=light
-./JSTS-Pad-0.1.3-x86_64.AppImage --appimage-theme=system
+./JSTS-Pad-0.2.9-x86_64.AppImage --appimage-theme=dark
+./JSTS-Pad-0.2.9-x86_64.AppImage --appimage-theme=light
+./JSTS-Pad-0.2.9-x86_64.AppImage --appimage-theme=system
 ```
 
 Source/portable mode otherwise uses the normal host Qt appearance while retaining the independent Dark Editor choice.
@@ -359,32 +354,7 @@ python main.py one.js two.ts three.jsx
 
 When multiple supported files are supplied, the first opens in the initial window and additional files open in separate JSTS Pad windows.
 
-## Building the AppImage
-
-The Fedora AppImage builder is included in the source tree:
-
-```bash
-./jsts_pad/packaging/fedora/build-appimage.sh
-```
-
-Expected outputs include:
-
-```text
-jsts_pad/dist/JSTS-Pad-0.1.3-x86_64.AppImage
-jsts_pad/dist/JSTS-Pad-0.1.3-x86_64.AppImage.sha256
-jsts_pad/dist/JSTS-Pad-0.1.3-x86_64.build-info.txt
-jsts_pad/dist/JSTS-Pad-0.1.3-x86_64.build-python-lock.txt
-```
-
-The builder supports native `x86_64` and `aarch64` Fedora hosts and is validated for Fedora 43/44. Run it as the normal desktop user: it is deliberately non-privileged and reports missing host prerequisites instead of installing packages or invoking privilege elevation itself.
-
-The build validates the Suite Pythoine component manifest, source manifest, packaged metadata and runtime identity, then performs GUI and version smoke tests for default, dark, light and system AppImage themes.
-
-A completed AppImage can be rechecked with:
-
-```bash
-./jsts_pad/packaging/fedora/test-appimage.sh
-```
+On Windows Portable source, `jsts_pad\windows\run-jsts-pad.cmd` launches the same root `main.py`, preferring the Windows `py -3` launcher and falling back to `python`. It does not install dependencies or modify the system.
 
 ## Validation
 
@@ -394,9 +364,7 @@ Run the bundled JSTS Pad QA gate from the portable source root:
 bash jsts_pad/qa/run-qa.sh
 ```
 
-The retained QA covers document profiles, templates, Library data, file I/O, runtime paths and launcher safety, packaging identity, official artwork, no-execution boundaries, shortcut/menu contracts, portable-tree policy and source-manifest integrity.
-
-The AppImage builder adds final packaged-runtime GUI and version smoke tests.
+The retained QA covers document profiles, templates, Library data, file I/O, runtime paths and launcher safety, source-release identity, official artwork, no-execution boundaries, shortcut/menu contracts, portable-tree policy and source-manifest integrity.
 
 ## Configuration
 
@@ -432,12 +400,13 @@ JSTS Pad therefore deliberately excludes source execution, Node/npm management, 
 
 JSTS Pad is licensed under the **GNU General Public License v3.0 or later**.
 
-See `jsts_pad/LICENSE` for the complete license text.
+See root `LICENSE` for the complete license text.
 
 ## Links
 
-- JSTS Pad: <https://github.com/brunonlinespace/jsts-pad>
-- Issues: <https://github.com/brunonlinespace/jsts-pad/issues>
-- GitHub profile: <https://github.com/brunonlinespace/>
+- JSTS Pad: <https://github.com/pythoine/jsts-pad>
+- Issues: <https://github.com/pythoine/jsts-pad/issues>
+- Suite Pythoine: <https://github.com/pythoine/suite>
+- Publisher: <https://github.com/brunonlinespace/>
 
 Copyright © 2026 Bruno Machado.

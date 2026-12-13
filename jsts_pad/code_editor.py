@@ -34,6 +34,23 @@ from PyQt6.QtGui import (
 )
 from PyQt6.QtWidgets import QPlainTextEdit, QTextEdit, QWidget
 
+from .text_safety import (
+    MAX_DOCUMENT_CHARACTERS as DOCUMENT_CHARACTER_LIMIT,
+    MAX_PASTE_CHARACTERS as PASTE_CHARACTER_LIMIT,
+    edit_fits_document_limit,
+)
+
+from .syntax_scan import (
+    KIND_CODE,
+    KIND_COMMENT,
+    KIND_STRING,
+    KIND_TEMPLATE,
+    STATE_BLOCK_COMMENT,
+    STATE_NORMAL,
+    STATE_TEMPLATE,
+    scan_ecmascript_line,
+)
+
 
 @dataclass(frozen=True, slots=True)
 class HighlightRule:
@@ -116,9 +133,9 @@ class SourceHighlighter(QSyntaxHighlighter):
 class ECMAScriptHighlighter(SourceHighlighter):
     """Dependency-free JavaScript/TypeScript/JSX/TSX syntax highlighter."""
 
-    NORMAL = 0
-    BLOCK_COMMENT = 1
-    TEMPLATE = 2
+    NORMAL = STATE_NORMAL
+    BLOCK_COMMENT = STATE_BLOCK_COMMENT
+    TEMPLATE = STATE_TEMPLATE
 
     JS_KEYWORDS = frozenset(
         "as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield true false null undefined".split()
@@ -175,76 +192,21 @@ class ECMAScriptHighlighter(SourceHighlighter):
             slash = match.start(1)
             self.setFormat(offset + slash, match.end() - slash, self.regex_format)
 
-    def _highlight_strings(self, text: str, offset: int = 0) -> None:
-        for match in re.finditer(r"'(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\"", text):
-            self.setFormat(offset + match.start(), len(match.group()), self.string_format)
-        for match in re.finditer(r"//.*$", text):
-            self.setFormat(offset + match.start(), len(match.group()), self.comment_format)
-
     def highlightBlock(self, text: str) -> None:  # noqa: N802 - Qt API name
         previous = self.previousBlockState()
-        self.setCurrentBlockState(self.NORMAL)
-        cursor = 0
+        spans, next_state = scan_ecmascript_line(text, previous)
+        self.setCurrentBlockState(next_state)
 
-        if previous == self.BLOCK_COMMENT:
-            end = text.find("*/")
-            if end < 0:
-                self.setFormat(0, len(text), self.comment_format)
-                self.setCurrentBlockState(self.BLOCK_COMMENT)
-                return
-            self.setFormat(0, end + 2, self.comment_format)
-            cursor = end + 2
-        elif previous == self.TEMPLATE:
-            end = self._find_unescaped(text, "`", 0)
-            if end < 0:
-                self.setFormat(0, len(text), self.string_format)
-                self.setCurrentBlockState(self.TEMPLATE)
-                return
-            self.setFormat(0, end + 1, self.string_format)
-            cursor = end + 1
-
-        while cursor < len(text):
-            block = text.find("/*", cursor)
-            template = self._find_unescaped(text, "`", cursor)
-            candidates = [(p, k) for p, k in ((block, "comment"), (template, "template")) if p >= 0]
-            next_special = min(candidates) if candidates else None
-            segment_end = next_special[0] if next_special else len(text)
-            segment = text[cursor:segment_end]
-            self._highlight_code(segment, cursor)
-            self._highlight_strings(segment, cursor)
-            if next_special is None:
-                break
-            pos, kind = next_special
-            if kind == "comment":
-                end = text.find("*/", pos + 2)
-                if end < 0:
-                    self.setFormat(pos, len(text) - pos, self.comment_format)
-                    self.setCurrentBlockState(self.BLOCK_COMMENT)
-                    return
-                self.setFormat(pos, end + 2 - pos, self.comment_format)
-                cursor = end + 2
-            else:
-                end = self._find_unescaped(text, "`", pos + 1)
-                if end < 0:
-                    self.setFormat(pos, len(text) - pos, self.string_format)
-                    self.setCurrentBlockState(self.TEMPLATE)
-                    return
-                self.setFormat(pos, end + 1 - pos, self.string_format)
-                cursor = end + 1
-
-    @staticmethod
-    def _find_unescaped(text: str, character: str, start: int) -> int:
-        index = text.find(character, start)
-        while index >= 0:
-            backslashes = 0
-            probe = index - 1
-            while probe >= 0 and text[probe] == "\\":
-                backslashes += 1
-                probe -= 1
-            if backslashes % 2 == 0:
-                return index
-            index = text.find(character, index + 1)
-        return -1
+        for span in spans:
+            length = span.end - span.start
+            if length <= 0:
+                continue
+            if span.kind == KIND_CODE:
+                self._highlight_code(text[span.start:span.end], span.start)
+            elif span.kind == KIND_COMMENT:
+                self.setFormat(span.start, length, self.comment_format)
+            elif span.kind in {KIND_STRING, KIND_TEMPLATE}:
+                self.setFormat(span.start, length, self.string_format)
 
 
 class LineNumberArea(QWidget):
@@ -281,13 +243,14 @@ class CodeEditor(QPlainTextEdit):
 
     OPENING_BRACKETS = "([{"
     CLOSING_BRACKETS = ")] }".replace(" ", "")
-    MAX_PASTE_CHARACTERS = 5_000_000
-    MAX_DOCUMENT_CHARACTERS = 25_000_000
+    MAX_PASTE_CHARACTERS = PASTE_CHARACTER_LIMIT
+    MAX_DOCUMENT_CHARACTERS = DOCUMENT_CHARACTER_LIMIT
     MAX_BRACKET_SCAN_CHARACTERS = 250_000
 
-    def __init__(self, parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, *, embedded: bool = False) -> None:
         super().__init__(parent)
 
+        self._embedded_mode = bool(embedded)
         self._line_number_area = LineNumberArea(self)
         self._language = "javascript"
         self._color_scheme = "dark"
@@ -492,14 +455,54 @@ class CodeEditor(QPlainTextEdit):
 
     def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API name
         super().resizeEvent(event)
+        self._resize_gutter_above_horizontal_scrollbar()
+
+    def _resize_gutter_above_horizontal_scrollbar(self) -> None:
+        """Keep the line-number gutter out of the native horizontal scrollbar strip."""
         contents = self.contentsRect()
+        horizontal = self.horizontalScrollBar()
+        gutter_height = contents.height()
+
+        if horizontal.isVisible():
+            gutter_height = max(0, gutter_height - horizontal.height())
+
         self._line_number_area.setGeometry(
             QRect(
                 contents.left(),
                 contents.top(),
                 self.line_number_area_width(),
-                contents.height(),
+                gutter_height,
             )
+        )
+
+    def _document_length(self) -> int:
+        """Return the editable document length without Qt's terminal separator."""
+        return max(0, self.document().characterCount() - 1)
+
+    def can_insert_text(
+        self,
+        text: str,
+        cursor: QTextCursor | None = None,
+        *,
+        replacement_length: int | None = None,
+    ) -> bool:
+        """Return whether inserting text would remain within the document ceiling."""
+        active_cursor = cursor if cursor is not None else self.textCursor()
+        replaced = (
+            abs(active_cursor.selectionEnd() - active_cursor.selectionStart())
+            if replacement_length is None
+            else max(0, int(replacement_length))
+        )
+        return edit_fits_document_limit(
+            self._document_length(),
+            replaced,
+            len(text),
+            self.MAX_DOCUMENT_CHARACTERS,
+        )
+
+    def _reject_document_growth(self, action: str) -> None:
+        self.paste_rejected.emit(
+            f"{action} would exceed JSTS Pad's document safety limit."
         )
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 - Qt API name
@@ -553,6 +556,30 @@ class CodeEditor(QPlainTextEdit):
             self._unindent_selection_or_line()
             return
 
+        typed_text = event.text()
+        if typed_text and any(character.isprintable() for character in typed_text):
+            cursor = self.textCursor()
+            replacement_length = abs(
+                cursor.selectionEnd() - cursor.selectionStart()
+            )
+            if (
+                replacement_length == 0
+                and self.overwriteMode()
+                and cursor.position() < self._document_length()
+            ):
+                replacement_length = min(
+                    len(typed_text),
+                    self._document_length() - cursor.position(),
+                )
+            if not self.can_insert_text(
+                typed_text,
+                cursor,
+                replacement_length=replacement_length,
+            ):
+                self._reject_document_growth("Typing")
+                event.accept()
+                return
+
         super().keyPressEvent(event)
 
     @staticmethod
@@ -590,11 +617,26 @@ class CodeEditor(QPlainTextEdit):
         return bool(text and any(character.isprintable() for character in text))
 
     def inputMethodEvent(self, event: QInputMethodEvent) -> None:  # noqa: N802
-        """Report blocked input-method text while retaining read-only safety."""
+        """Report blocked or oversized input-method text safely."""
         if self.isReadOnly() and (event.commitString() or event.preeditString()):
             self.view_only_edit_attempt.emit()
             event.accept()
             return
+        commit = event.commitString()
+        if commit:
+            cursor = self.textCursor()
+            replacement_length = max(
+                abs(cursor.selectionEnd() - cursor.selectionStart()),
+                max(0, event.replacementLength()),
+            )
+            if not self.can_insert_text(
+                commit,
+                cursor,
+                replacement_length=replacement_length,
+            ):
+                self._reject_document_growth("Input")
+                event.accept()
+                return
         super().inputMethodEvent(event)
 
     def insertFromMimeData(self, source: QMimeData) -> None:  # noqa: N802
@@ -635,10 +677,8 @@ class CodeEditor(QPlainTextEdit):
             return
 
         cursor = self.textCursor()
-        document_length = max(0, self.document().characterCount() - 1)
-        selected_length = abs(cursor.selectionEnd() - cursor.selectionStart())
-        resulting_length = document_length - selected_length + len(text)
-        if resulting_length > self.MAX_DOCUMENT_CHARACTERS:
+        document_length = self._document_length()
+        if not self.can_insert_text(text, cursor):
             self.paste_rejected.emit(
                 "The paste would exceed JSTS Pad's document safety limit."
             )
@@ -674,14 +714,20 @@ class CodeEditor(QPlainTextEdit):
     def dragEnterEvent(self, event) -> None:  # noqa: N802 - Qt API name
         mime = event.mimeData()
         if mime.hasUrls() and any(url.isLocalFile() for url in mime.urls()):
-            event.acceptProposedAction()
+            if self._embedded_mode:
+                event.ignore()
+            else:
+                event.acceptProposedAction()
             return
         super().dragEnterEvent(event)
 
     def dragMoveEvent(self, event) -> None:  # noqa: N802 - Qt API name
         mime = event.mimeData()
         if mime.hasUrls() and any(url.isLocalFile() for url in mime.urls()):
-            event.acceptProposedAction()
+            if self._embedded_mode:
+                event.ignore()
+            else:
+                event.acceptProposedAction()
             return
         super().dragMoveEvent(event)
 
@@ -694,8 +740,11 @@ class CodeEditor(QPlainTextEdit):
                 if url.isLocalFile()
             ]
             if paths:
-                self.files_dropped.emit(paths)
-                event.acceptProposedAction()
+                if self._embedded_mode:
+                    event.ignore()
+                else:
+                    self.files_dropped.emit(paths)
+                    event.acceptProposedAction()
                 return
         super().dropEvent(event)
 
@@ -795,6 +844,14 @@ class CodeEditor(QPlainTextEdit):
         uncomment = bool(nonblank) and all(
             b.text().lstrip().startswith("//") for b in nonblank
         )
+        if not uncomment and not edit_fits_document_limit(
+            self._document_length(),
+            0,
+            3 * len(nonblank),
+            self.MAX_DOCUMENT_CHARACTERS,
+        ):
+            self._reject_document_growth("Commenting")
+            return
         cursor.beginEditBlock()
         delta = 0
         for block in blocks:
@@ -848,8 +905,10 @@ class CodeEditor(QPlainTextEdit):
             cursor.clearSelection()
             cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
 
-        document_length = max(0, self.document().characterCount() - 1)
-        if document_length + addition > self.MAX_DOCUMENT_CHARACTERS:
+        document_length = self._document_length()
+        if not edit_fits_document_limit(
+            document_length, 0, addition, self.MAX_DOCUMENT_CHARACTERS
+        ):
             cursor.endEditBlock()
             self.paste_rejected.emit(
                 "Duplication would exceed JSTS Pad's document safety limit."
@@ -1173,12 +1232,18 @@ class CodeEditor(QPlainTextEdit):
         # blank indented line while keeping the closer at the original level.
         paired = (("{", "}"), ("[", "]"), ("(", ")"))
         closer = next((close for open_, close in paired if before_cursor.endswith(open_) and after_cursor.startswith(close)), None)
+        insertion = (
+            "\n" + indent + "\n" + leading
+            if closer is not None
+            else "\n" + indent
+        )
+        if not self.can_insert_text(insertion, cursor):
+            self._reject_document_growth("New line")
+            return
+        cursor.insertText(insertion)
         if closer is not None:
-            cursor.insertText("\n" + indent + "\n" + leading)
             cursor.movePosition(QTextCursor.MoveOperation.Up)
             cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
-        else:
-            cursor.insertText("\n" + indent)
         self.setTextCursor(cursor)
 
     def _indent_selection_or_insert_spaces(self) -> None:
@@ -1186,11 +1251,28 @@ class CodeEditor(QPlainTextEdit):
             self.view_only_edit_attempt.emit()
             return
         cursor = self.textCursor()
+        spaces = " " * self._tab_width_spaces
         if not cursor.hasSelection():
-            cursor.insertText(" " * self._tab_width_spaces)
+            if not self.can_insert_text(spaces, cursor):
+                self._reject_document_growth("Indentation")
+                return
+            cursor.insertText(spaces)
             return
 
         start, end = self._selected_block_range(cursor)
+        block_count = 0
+        block = self.document().findBlock(start)
+        while block.isValid() and block.position() <= end:
+            block_count += 1
+            block = block.next()
+        if not edit_fits_document_limit(
+            self._document_length(),
+            0,
+            block_count * self._tab_width_spaces,
+            self.MAX_DOCUMENT_CHARACTERS,
+        ):
+            self._reject_document_growth("Indentation")
+            return
         cursor.beginEditBlock()
         cursor.setPosition(start)
 

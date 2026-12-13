@@ -1,3 +1,150 @@
+# JSTS Pad QA
+
+## Current 0.2.9 acceptance — authoritative
+
+This section is the authoritative acceptance checklist for current JSTS Pad 0.2.9 behavior. Historical release-specific checks are retained below as records only; where an older check conflicts with this section, **this section wins**.
+
+### Automated gate
+
+From the portable source root:
+
+```bash
+bash jsts_pad/qa/run-qa.sh
+```
+
+The current gate covers document profiles, templates, Library data, shared preference state, bounded text growth, file I/O, runtime paths/launcher safety, source-release identity, dependency-free `--version`, strict complete-tree source-manifest parsing/tamper rejection, syntax scanning, official artwork, no-execution boundaries and current UI/shortcut source contracts.
+
+### Current GUI acceptance
+
+1. Launch with no file and **Always Ask**. Confirm **Start a Document** is shown in the real main window; Edit is visible but disabled, the selected Find bar is visible but disabled, and the embedded Library is hidden.
+2. Switch among all four **View → Layout** modes on the Start screen and after opening a document. Confirm toolbar/Find ordering is preserved exactly across the Start/editor transition.
+3. Create JavaScript, TypeScript, JSX and TSX documents. Confirm document type, template, syntax colours and Library catalogue follow the selected type.
+4. Confirm supported extensions `.js`, `.mjs`, `.cjs`, `.ts`, `.mts`, `.cts`, `.jsx`, `.tsx` select the expected document type on open.
+5. Confirm **File → Document Type** changes interpretation without rewriting source text and there is no permanent Document Type toolbar button.
+6. Confirm an extension/type mismatch warns on Save and offers Save Anyway / Save As… / Cancel.
+7. Confirm **View → Dark Editor** is enabled by default with fresh preferences and independently switches the source canvas/syntax palette between Dark and Light.
+8. Confirm **View → Appearance → System / Dark / Light** is available in source/Portable and remains independent from **Dark Editor**.
+9. Confirm the toolbar provides **File / Edit / View / Library / Help** plus **Comment** and **Duplicate**; Comment/Duplicate are disabled with no active document and follow View Only state.
+10. Confirm **View → File Drag and Drop** contains **Opens on Active Window** and **Opens on New Window** and persists the choice.
+11. Select **Left Sidebar**, click the Library `×`, and confirm it **only hides the sidebar**: Left Sidebar remains the saved/checked placement. `Ctrl+L` restores it. Repeat for Right Sidebar.
+12. Select **Floating Only** and confirm `Ctrl+L` opens/closes the floating Library without changing placement.
+13. Confirm an embedded sidebar uses the catalogue drop-down and omits custom-snippet management buttons; the floating Library remains tabbed and retains full Add/Edit/Remove/Manage controls.
+14. Confirm Library defaults to **Favourites** only when the active document type has at least one visible favourite; otherwise it defaults to **All**. Removing the last favourite while viewing Favourites falls back to All.
+15. Confirm duplicate visible custom-snippet names remain independently editable/removable, and new categories named `All` or `Favourites` (any case) are rejected.
+16. Confirm custom snippet `[[cursor]]` works at start, middle, end and marker-only positions and wraps selected text according to marker position.
+17. Confirm custom snippet categories accept 64 characters and reject 65 before persistence.
+18. Confirm **Add Custom** and **Duplicate & Edit** template flows do not persist until **Save Custom**; Cancel/Close leaves stored state unchanged. Built-in templates remain immutable.
+19. Confirm embedded snippet/template editors use JSTS source-editor presentation: correct JS/TS/JSX/TSX highlighting, current Dark/Light Editor palette, source font/tab width, line numbers, no wrap, matching behavior, and no local-file drop/document ownership.
+20. Spot-check syntax highlighting with quoted URLs/comment delimiters, escaped quotes, real multiline block comments, multiline template literals and JSX/TSX quoted attributes. Comment-looking text inside strings/templates must remain string/template content.
+21. Confirm ordinary typing, IME commit, Enter/indent, Toggle Comment, paste, duplicate, replace and Library insertion cannot grow a document beyond the configured document character safety ceiling.
+22. Confirm files larger than **25 MiB** are rejected and Save refuses encoded output above the same file-size safety limit.
+23. Confirm encoding/BOM and predominant LF/CRLF/CR line endings survive ordinary open/edit/save where representable.
+24. Confirm binary-looking source is rejected and unsupported filename extensions are not opened as JSTS documents.
+25. Exercise external-change protection and verify Reload / Save As… / Overwrite / Cancel behavior.
+26. Exercise Rename, Duplicate File and Delete File and confirm filesystem identity is rechecked around destructive/replace operations.
+27. Confirm **Open in External Editor** (`Ctrl+Shift+E`) prefers an explicit/known external editor and does not recurse into JSTS when JSTS owns the desktop association.
+28. Confirm **Open Containing Folder** is `Ctrl+Shift+O`, **Duplicate File** is `Ctrl+Shift+D`, **Rename** is `F2`, and **Properties** / **Delete File** have no shortcut.
+29. Confirm editing shortcuts: `Ctrl+/` Toggle Comment, `Ctrl+D` Duplicate Line / Selection, `Ctrl+Shift+K` Delete Line, `Ctrl+F` Find, `F3` / `Shift+F3` navigation, `Esc` Clear Find, `Ctrl+H` Replace, `Ctrl+G` Go To Line, `Insert` Insert/Overwrite.
+30. Confirm **Help → Keyboard Shortcuts** lists the implemented bindings above without inventing Properties/Delete File bindings.
+31. Confirm **View Only** prevents mutating Edit operations while Copy, Select All and Go To Line remain usable, and the first blocked edit explains how to disable View Only.
+32. Confirm no status/Properties field reports **Structure OK**, source validation, lint or inferred content type.
+33. Confirm there is no Run/Launch source action, Node/npm control, compiler, debugger, LSP/autocomplete engine, embedded terminal, browser preview or project/workspace manager.
+34. Open a short document and scroll to EOF. Confirm there is no excessive blank scroll region below the final line; Go To Line still explicitly centres its destination.
+35. Disable Word Wrap, create a long line and confirm the line-number gutter ends **above** the visible native horizontal scrollbar. With no horizontal scrollbar, the gutter uses the normal full editor height.
+36. With two windows open, modify favourites/snippets/templates/defaults in one and unrelated layout/theme/sidebar settings in the other. Confirm unrelated newer state is neither erased nor resurrected.
+37. Simulate/uncover a preference persistence failure and confirm one warning is shown for the failure episode, current in-memory state remains usable, and a later successful save persists the latest authoritative state.
+38. Launch with a nonexistent/unreadable startup path and confirm JSTS returns to the canonical Start state rather than a partially active document state.
+39. Confirm **F1 / Help → Documentation** opens the canonical public root `README.md` (or its identical packaged AppImage copy) without network access.
+40. Confirm About identifies **JSTS Pad 0.2.9**; the Suite component declares `desktop_id: jsts-pad` and `appstream_id: io.github.brunonlinespace.jsts-pad`; those desktop/AppStream fields remain declarations for external generic packaging; **Friendly. Fast. Focused.** and the no-execution/lint/source-check scope remain unchanged.
+41. Verify System/Dark/Light application appearance through the application-owned resources in Portable/source. Native packaged-runtime parity remains an external factory/platform validation step. Confirm official transparent JSTS artwork is unchanged.
+42. On Linux, confirm **Documentation**, GitHub/Issues, **Open Containing Folder** and ordinary host opening still use the native freedesktop path (`xdg-open`, with `gio open` fallback), and that external-editor desktop fallback is used only after `xdg-mime` confirms it is not JSTS.
+43. On native Windows validation, confirm Documentation/files/folders/HTTPS URLs use the Windows shell association, **Open in External Editor** honours `JSTS_PAD_EDITOR` then known editors with Notepad as a safe final fallback, and an override pointing to `jsts-pad.exe` is rejected. Do not mark this item passed from source simulation alone.
+44. Confirm the source archive root contains exactly `README.md`, `LICENSE`, `main.py`, `suite-pythoine-component.json`, `jsts_pad/`, with no cache/build artefacts or bundled packaging tree.
+45. On Windows Portable source, confirm `jsts_pad\windows\run-jsts-pad.cmd` launches the canonical root `main.py`, handles a source path containing spaces, prefers `py -3`, falls back to `python`, and performs no installation/system modification.
+
+## Historical release-specific QA records — not current acceptance
+
+The sections below are preserved as historical release records. They may intentionally describe behavior that was later changed. They must **not** be used as the current acceptance checklist.
+
+## 0.2.2 horizontal-scrollbar gutter parity acceptance
+
+- Confirm `setCenterOnScroll(False)` remains enabled and `setCenterOnScroll(True)` remains absent.
+- Confirm Go To Line retains explicit `centerCursor()`.
+- Confirm `resizeEvent()` uses `_resize_gutter_above_horizontal_scrollbar()`.
+- Confirm the helper subtracts native horizontal-scrollbar height only while the scrollbar is visible and clamps height at zero.
+- Confirm main and embedded `CodeEditor` instances share the same geometry implementation.
+- Confirm all 0.2.1 and earlier regression contracts remain green.
+
+## 0.2.1 embedded editor completion acceptance
+
+- Confirm custom template and custom snippet editing surfaces use `CodeEditor(..., embedded=True)` rather than bare `QPlainTextEdit`.
+- Confirm embedded editors follow JS/TS/JSX/TSX language selection, Dark/Light Editor scheme, source font and tab width, with line numbers visible and word wrap off.
+- Confirm existing syntax scanner and bracket/tag matching are reused.
+- Confirm embedded editors reject local-file drop semantics and do not replace the main document editor.
+- Confirm all 0.2.0 transaction and earlier audit regression contracts remain green.
+
+## 0.2.0 template transaction acceptance
+
+- Add Custom and Duplicate & Edit must not call persistent creation before Save Custom.
+- Invalid template drafts are rejected by a pure pre-commit validator.
+- Existing records remain unchanged after invalid validation.
+- Existing-template save remains stable-ID based.
+- All 0.1.4–0.1.9 regression contracts remain green.
+
+## 0.1.9 distribution/help truthfulness acceptance
+
+- Confirm AppStream no longer advertises source checks or automatic lint capability.
+- Confirm Help → Documentation / F1 opens the canonical public root `README.md` in source mode and the identical packaged public README in AppImage mode.
+- Confirm AppImage/Frozen packaging carries the root public README rather than using the internal docs README as F1 content.
+- Confirm internal current-facing docs list the four-item source root including `README.md`.
+- Confirm Keyboard Shortcuts contains **Clear Find — Esc** and **Insert / Overwrite Mode — Insert**, retains the current file/Library mappings, and still shows no Properties/Delete File binding.
+
+## 0.1.8 focused regression
+
+- Verify external-editor override stays first, known external editors precede desktop association, JSTS self-targets are rejected, and a verified non-JSTS desktop association remains a final fallback.
+- Verify a failed startup-file load calls the canonical Start-panel transition.
+- Verify persistence failures are reported once until a later success, shared state remains current, and later writes can retry.
+
+## 0.1.7 syntax highlighter correctness acceptance
+
+- Verify quoted `https://...`, `//` and `/* ... */` sequences remain strings.
+- Verify real line/block comments retain comment formatting and multiline block state closes correctly.
+- Verify escaped single/double quotes do not terminate strings early.
+- Verify template literals protect comment-looking text, escaped backticks and multiline template state.
+- Verify JSX/TSX quoted attributes protect URL/comment delimiters.
+- Verify regex literals remain code spans for the existing regex-literal colour rule.
+- Verify ordinary code resumes after strings/comments/templates close.
+- Verify no parser/runtime/compiler/linter/LSP dependency is added.
+
+## 0.1.6 Library manager integrity acceptance
+
+- Duplicate visible snippet labels retain distinct stable keys through normalisation/serialization.
+- Manager list rows target snippets by `Qt.UserRole` key for Edit and Remove.
+- Manager exposes Add, Edit and Remove.
+- New/edit categories named `All` or `Favourites`, in any case, are rejected before persistence.
+- Legacy persisted reserved-category collisions retain their snippet data and migrate to `Custom`.
+- Retain all 0.1.4 shared-state and 0.1.5 custom-snippet correctness regression coverage.
+
+## 0.1.5 custom snippet correctness acceptance
+
+- Verify marker round-trip at beginning, middle, end, marker-only, and unmarked cases.
+- Verify selected text is wrapped according to explicit marker position, including an end marker.
+- Verify marker-only insertion is safe and deterministic.
+- Verify exactly 64 category characters are accepted and 65 are rejected by the shared validation rule before persistence.
+- Verify older custom snippet records still normalize and serialize correctly.
+- Retain all 0.1.4 shared-state regression coverage.
+
+## 0.1.4 shared preference/data integrity acceptance
+
+- Verify stale-window layout/theme/sidebar saves cannot erase newer favourites, custom snippets, custom templates or default-new-document state.
+- Verify removal of a favourite is not resurrected by an unrelated stale-window save.
+- Verify same-setting conflicts remain last-explicit-change-wins.
+- Verify authoritative snapshots are deep copies rather than shared mutable collections.
+- Verify transient Library sidebar hide is not part of persisted preference state.
+- Verify existing 0.1.3 configuration loads without migration.
+- Verify atomic config replacement remains in use.
+- Final dependency-light regression suite: **71/71 pass**.
+
 ## 0.1.3 README filename contract acceptance
 
 - Source root must contain `README.md` and must not contain extensionless `README`.
@@ -48,7 +195,7 @@
 - Confirm embedded Left/Right Library sidebar mode omits the lower custom snippet management buttons.
 - Confirm Floating Library still shows Add/Edit/Remove/Manage custom snippet controls.
 
-# JSTS Pad QA
+## Historical baseline QA record
 
 ## Automated
 

@@ -5,11 +5,13 @@ from jsts_pad.document_profiles import DOCUMENT_TYPE_ORDER
 from jsts_pad.templates import (
     BUILTIN_TEMPLATES, CURSOR_MARKER, MAX_CUSTOM_TEMPLATES,
     default_template_id, normalise_custom_templates, serialise_custom_templates,
+    validate_custom_template_fields, MAX_TEMPLATE_NAME, MAX_TEMPLATE_CHARACTERS,
 )
 from jsts_pad.library_catalog import (
     COMMON_JS, JSX_EXTRA, TSX_EXTRA, TS_EXTRA,
-    MAX_CUSTOM_SNIPPETS, LibrarySpec, builtins_for_language,
-    normalise_custom_snippets, serialise_custom_snippets,
+    MAX_CUSTOM_SNIPPETS, MAX_SNIPPET_CATEGORY, LibrarySpec, builtins_for_language,
+    compose_library_insertion, normalise_custom_snippets, serialise_custom_snippets,
+    valid_custom_snippet_category,
 )
 
 class TemplateLibraryTests(unittest.TestCase):
@@ -34,6 +36,30 @@ class TemplateLibraryTests(unittest.TestCase):
     def test_custom_template_limit(self):
         raw=[{"id":f"user:{i}","language":"javascript","name":str(i),"content":""} for i in range(MAX_CUSTOM_TEMPLATES+20)]
         self.assertEqual(len(normalise_custom_templates(raw)), MAX_CUSTOM_TEMPLATES)
+
+    def test_r020_template_draft_validation_is_precommit_and_deterministic(self):
+        language, name, content = validate_custom_template_fields(
+            "typescript", "  Draft Name  ", "const x = [[cursor]];"
+        )
+        self.assertEqual((language, name, content), ("typescript", "Draft Name", "const x = [[cursor]];"))
+        with self.assertRaises(ValueError):
+            validate_custom_template_fields("unknown", "Name", "")
+        with self.assertRaises(ValueError):
+            validate_custom_template_fields("javascript", "   ", "")
+        with self.assertRaises(ValueError):
+            validate_custom_template_fields("javascript", "x" * (MAX_TEMPLATE_NAME + 1), "")
+        with self.assertRaises(ValueError):
+            validate_custom_template_fields("javascript", "Name", "x" * (MAX_TEMPLATE_CHARACTERS + 1))
+        with self.assertRaises(ValueError):
+            validate_custom_template_fields("javascript", "Name", "[[cursor]][[cursor]]")
+
+    def test_r020_template_validation_does_not_mutate_existing_records(self):
+        raw=[{"id":"user:keep","language":"javascript","name":"Keep","content":"original"}]
+        before=normalise_custom_templates(raw)
+        snapshot=serialise_custom_templates(before)
+        with self.assertRaises(ValueError):
+            validate_custom_template_fields("javascript", "", "replacement")
+        self.assertEqual(serialise_custom_templates(before), snapshot)
     def test_library_exists_for_all_languages(self):
         for language in DOCUMENT_TYPE_ORDER:
             with self.subTest(language=language): self.assertGreater(len(builtins_for_language(language)), 8)
@@ -74,6 +100,94 @@ class TemplateLibraryTests(unittest.TestCase):
         self.assertEqual(len(result),1); self.assertFalse(result[0].builtin)
         serial=serialise_custom_snippets(result)[0]
         self.assertEqual(serial["content"], "const x: string = [[cursor]];")
+    def test_r015_custom_snippet_cursor_marker_roundtrips_at_every_boundary(self):
+        cases=(
+            "abc[[cursor]]def",
+            "[[cursor]]abc",
+            "abc[[cursor]]",
+            "[[cursor]]",
+            "ordinary snippet",
+        )
+        for index, content in enumerate(cases):
+            with self.subTest(content=content):
+                raw=[{
+                    "id":f"user:{index}",
+                    "language":"javascript",
+                    "name":f"Snippet {index}",
+                    "category":"Custom",
+                    "content":content,
+                    "description":"demo",
+                }]
+                result=normalise_custom_snippets(raw)
+                self.assertEqual(len(result),1)
+                self.assertEqual(result[0].has_cursor_marker, "[[cursor]]" in content)
+                self.assertEqual(serialise_custom_snippets(result)[0]["content"], content)
+
+    def test_r015_selection_wrapping_respects_explicit_cursor_marker(self):
+        middle=normalise_custom_snippets([{
+            "id":"user:middle", "language":"javascript", "name":"Middle",
+            "category":"Custom", "content":"before[[cursor]]after", "description":"demo",
+        }])[0]
+        self.assertEqual(compose_library_insertion(middle, "SELECTED"), ("beforeSELECTEDafter", 0))
+        self.assertEqual(compose_library_insertion(middle, ""), ("beforeafter", len("after")))
+
+        end=normalise_custom_snippets([{
+            "id":"user:end", "language":"javascript", "name":"End",
+            "category":"Custom", "content":"before[[cursor]]", "description":"demo",
+        }])[0]
+        self.assertEqual(compose_library_insertion(end, "SELECTED"), ("beforeSELECTED", 0))
+        self.assertEqual(compose_library_insertion(end, ""), ("before", 0))
+
+        marker_only=normalise_custom_snippets([{
+            "id":"user:only", "language":"javascript", "name":"Only",
+            "category":"Custom", "content":"[[cursor]]", "description":"demo",
+        }])[0]
+        self.assertEqual(compose_library_insertion(marker_only, "SELECTED"), ("SELECTED", 0))
+        self.assertEqual(compose_library_insertion(marker_only, ""), ("", 0))
+
+        unmarked=normalise_custom_snippets([{
+            "id":"user:none", "language":"javascript", "name":"None",
+            "category":"Custom", "content":"replacement", "description":"demo",
+        }])[0]
+        self.assertEqual(compose_library_insertion(unmarked, "SELECTED"), ("replacement", 0))
+
+    def test_r015_category_loader_boundary_matches_editor_contract(self):
+        accepted=[{
+            "id":"user:ok", "language":"javascript", "name":"OK",
+            "category":"x" * MAX_SNIPPET_CATEGORY, "content":"x", "description":"demo",
+        }]
+        rejected=[{
+            "id":"user:too-long", "language":"javascript", "name":"Too long",
+            "category":"x" * (MAX_SNIPPET_CATEGORY + 1), "content":"x", "description":"demo",
+        }]
+        self.assertTrue(valid_custom_snippet_category("x" * MAX_SNIPPET_CATEGORY))
+        self.assertFalse(valid_custom_snippet_category("x" * (MAX_SNIPPET_CATEGORY + 1)))
+        self.assertEqual(len(normalise_custom_snippets(accepted)), 1)
+        self.assertEqual(normalise_custom_snippets(rejected), [])
+
+    def test_r016_reserved_custom_categories_are_rejected_and_legacy_collisions_migrate(self):
+        for value in ("All", "all", " ALL ", "Favourites", "favourites", "FAVOURITES"):
+            with self.subTest(value=value):
+                self.assertFalse(valid_custom_snippet_category(value))
+        raw=[
+            {"id":"user:all","language":"javascript","name":"Legacy All","category":"All","content":"x","description":"demo"},
+            {"id":"user:fav","language":"javascript","name":"Legacy Fav","category":"favourites","content":"y","description":"demo"},
+        ]
+        result=normalise_custom_snippets(raw)
+        self.assertEqual([spec.category for spec in result], ["Custom", "Custom"])
+        self.assertEqual([item["category"] for item in serialise_custom_snippets(result)], ["Custom", "Custom"])
+
+    def test_r016_duplicate_labels_preserve_unique_keys(self):
+        raw=[
+            {"id":"user:first","language":"javascript","name":"Duplicate","category":"Custom","content":"one","description":"first"},
+            {"id":"user:second","language":"javascript","name":"Duplicate","category":"Custom","content":"two","description":"second"},
+        ]
+        result=normalise_custom_snippets(raw)
+        self.assertEqual([spec.label for spec in result], ["Duplicate", "Duplicate"])
+        self.assertEqual([spec.key for spec in result], ["user:first", "user:second"])
+        serial=serialise_custom_snippets(result)
+        self.assertEqual([item["id"] for item in serial], ["user:first", "user:second"])
+
     def test_custom_snippet_limit(self):
         raw=[{"id":f"user:{i}","language":"javascript","name":str(i),"category":"Custom","content":"x","description":""} for i in range(MAX_CUSTOM_SNIPPETS+5)]
         self.assertEqual(len(normalise_custom_snippets(raw)), MAX_CUSTOM_SNIPPETS)

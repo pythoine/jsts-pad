@@ -7,7 +7,7 @@ JSTS Pad is a lightweight, source-only PyQt6 editor for the JavaScript family:
 - JSX: `.jsx`
 - TSX: `.tsx`
 
-Version: **0.1.3**
+Version: **0.2.9**
 
 JSTS Pad deliberately stops at editing. It does **not** execute source, bundle Node or npm, provide a debugger, language server, package manager, embedded terminal, project/workspace system, or Qt WebEngine.
 
@@ -48,9 +48,11 @@ The embedded Library is hidden on the Start screen. With a document active, **Vi
 
 ## Source tree
 
-The portable source archive intentionally has only three items at its outer root:
+The portable source archive intentionally has five items at its outer root:
 
 ```text
+README.md
+LICENSE
 main.py
 suite-pythoine-component.json
 jsts_pad/
@@ -67,6 +69,14 @@ Version probe:
 ```bash
 python3 main.py --version
 ```
+
+Windows Portable source can be started with:
+
+```text
+jsts_pad\windows\run-jsts-pad.cmd
+```
+
+The Windows launcher delegates to the same root `main.py`; it does not install or package JSTS Pad.
 
 ## Preferences
 
@@ -86,4 +96,4 @@ JSTS Pad does not import another Pad's preferences.
 
 ## License
 
-GNU General Public License v3 or later. See `LICENSE`.
+GNU General Public License v3 or later. See the source-root `LICENSE`.

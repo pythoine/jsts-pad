@@ -12,8 +12,10 @@ SELECTION_MARKER = "[[selection]]"
 MAX_CUSTOM_SNIPPETS = 128
 MAX_SNIPPET_NAME = 96
 MAX_SNIPPET_DESCRIPTION = 320
+MAX_SNIPPET_CATEGORY = 64
 MAX_SNIPPET_CHARACTERS = 50_000
 LANGUAGES = frozenset({"javascript", "typescript", "jsx", "tsx"})
+RESERVED_CUSTOM_SNIPPET_CATEGORIES = frozenset({"all", "favourites"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,10 +28,48 @@ class LibrarySpec:
     closing: str
     description: str
     builtin: bool = True
+    has_cursor_marker: bool = False
 
 
 def _s(key: str, language: str, label: str, category: str, opening: str, closing: str, description: str) -> LibrarySpec:
-    return LibrarySpec(key, language, label, category, opening, closing, description, True)
+    return LibrarySpec(key, language, label, category, opening, closing, description, True, bool(closing))
+
+
+def valid_custom_snippet_category(category: object) -> bool:
+    """Return whether a custom snippet category is safe to persist."""
+    return (
+        isinstance(category, str)
+        and bool(category.strip())
+        and len(category) <= MAX_SNIPPET_CATEGORY
+        and category.strip().casefold() not in RESERVED_CUSTOM_SNIPPET_CATEGORIES
+    )
+
+
+def normalise_custom_snippet_category(category: object) -> str | None:
+    """Normalise persisted categories without discarding pre-0.1.6 collisions."""
+    if not isinstance(category, str):
+        return None
+    cleaned = category.strip()
+    if not cleaned or len(cleaned) > MAX_SNIPPET_CATEGORY:
+        return None
+    if cleaned.casefold() in RESERVED_CUSTOM_SNIPPET_CATEGORIES:
+        return "Custom"
+    return cleaned
+
+
+def compose_library_insertion(spec: LibrarySpec, selected: str = "") -> tuple[str, int]:
+    """Return insertion text and post-insert left movement for a Library item.
+
+    A cursor marker is represented explicitly so an end marker remains distinct
+    from a snippet that has no marker at all. Existing selection wrapping
+    semantics are preserved: marked snippets wrap selected text, while
+    unmarked snippets replace the selection with their opening text.
+    """
+    if not spec.has_cursor_marker:
+        return spec.opening, 0
+    text = spec.opening + selected + spec.closing
+    move_left = len(spec.closing) if not selected else 0
+    return text, move_left
 
 
 COMMON_JS = (
@@ -283,6 +323,7 @@ def _clone_for_language(spec: LibrarySpec, language: str) -> LibrarySpec:
         spec.closing,
         spec.description,
         True,
+        spec.has_cursor_marker,
     )
 
 
@@ -318,7 +359,7 @@ def normalise_custom_snippets(raw: object) -> list[LibrarySpec]:
         key = item.get("id")
         language = item.get("language")
         label = item.get("name")
-        category = item.get("category", "Custom")
+        category = normalise_custom_snippet_category(item.get("category", "Custom"))
         content = item.get("content")
         description = item.get("description", "Custom snippet")
         if (
@@ -330,9 +371,7 @@ def normalise_custom_snippets(raw: object) -> list[LibrarySpec]:
             or not isinstance(label, str)
             or not label.strip()
             or len(label) > MAX_SNIPPET_NAME
-            or not isinstance(category, str)
-            or not category.strip()
-            or len(category) > 64
+            or category is None
             or not isinstance(content, str)
             or len(content) > MAX_SNIPPET_CHARACTERS
             or not isinstance(description, str)
@@ -340,7 +379,8 @@ def normalise_custom_snippets(raw: object) -> list[LibrarySpec]:
         ):
             continue
         seen.add(key)
-        if CURSOR_MARKER in content:
+        has_cursor_marker = CURSOR_MARKER in content
+        if has_cursor_marker:
             opening, closing = content.split(CURSOR_MARKER, 1)
         else:
             opening, closing = content, ""
@@ -349,11 +389,12 @@ def normalise_custom_snippets(raw: object) -> list[LibrarySpec]:
                 key,
                 str(language),
                 label.strip(),
-                category.strip(),
+                category,
                 opening,
                 closing,
                 description.strip() or "Custom snippet",
                 False,
+                has_cursor_marker,
             )
         )
     return result
@@ -364,7 +405,7 @@ def serialise_custom_snippets(snippets: list[LibrarySpec]) -> list[dict[str, str
     for spec in snippets:
         if spec.builtin:
             continue
-        content = spec.opening + (CURSOR_MARKER + spec.closing if spec.closing else "")
+        content = spec.opening + (CURSOR_MARKER + spec.closing if spec.has_cursor_marker else "")
         result.append(
             {
                 "id": spec.key,

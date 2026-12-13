@@ -69,6 +69,28 @@ def default_template_id(language: str) -> str:
     return f"{language}:blank" if language in LANGUAGES else "javascript:blank"
 
 
+def validate_custom_template_fields(
+    language: str,
+    name: str,
+    content: str,
+) -> tuple[str, str, str]:
+    """Validate one custom-template draft without mutating persistent state."""
+    if language not in LANGUAGES:
+        raise ValueError("Unsupported template language.")
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("Template name cannot be empty.")
+    if len(clean_name) > MAX_TEMPLATE_NAME:
+        raise ValueError(f"Template names are limited to {MAX_TEMPLATE_NAME} characters.")
+    if len(content) > MAX_TEMPLATE_CHARACTERS:
+        raise ValueError(
+            f"Template content is limited to {MAX_TEMPLATE_CHARACTERS:,} characters."
+        )
+    if content.count(CURSOR_MARKER) > 1:
+        raise ValueError("Use [[cursor]] at most once in a template.")
+    return language, clean_name, content
+
+
 def normalise_custom_templates(raw: object) -> list[TemplateSpec]:
     """Validate config JSON and return bounded custom templates."""
     if not isinstance(raw, list):

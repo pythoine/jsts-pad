@@ -57,18 +57,38 @@ class RuntimePaths:
         return self.resource_root / "icons" / "jsts-pad.png"
 
     @property
-    def appimage_theme_paths(self) -> dict[str, Path]:
-        if not self.running_as_appimage:
-            return {}
-        appdir_value = os.environ.get(APPDIR_ENVIRONMENT_VARIABLE)
-        if not appdir_value:
-            return {}
-        style_root = Path(appdir_value).resolve() / "usr" / "share" / "jsts-pad" / "styles"
+    def appearance_theme_paths(self) -> dict[str, Path]:
+        """Return application-owned Dark/Light stylesheet resources when complete."""
+        style_root = self.resource_root / "styles"
         resources = {
             "dark": style_root / "breeze-dark.qss",
             "light": style_root / "breeze-light.qss",
         }
         return resources if all(path.is_file() for path in resources.values()) else {}
+
+    @property
+    def documentation_path(self) -> Path | None:
+        """Return the canonical public README in source, frozen or AppImage mode."""
+        candidates = [self.launcher_root / "README.md"]
+        appdir_value = os.environ.get(APPDIR_ENVIRONMENT_VARIABLE, "").strip()
+        if appdir_value:
+            candidates.append(
+                Path(appdir_value).resolve()
+                / "usr"
+                / "share"
+                / "doc"
+                / "jsts-pad"
+                / "README.md"
+            )
+        seen: set[Path] = set()
+        for candidate in candidates:
+            resolved = candidate.resolve(strict=False)
+            if resolved in seen:
+                continue
+            seen.add(resolved)
+            if resolved.is_file():
+                return resolved
+        return None
 
     @property
     def config_path(self) -> Path:
