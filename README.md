@@ -34,8 +34,8 @@ Documents remain ordinary source files on disk. JSTS Pad does not introduce a pr
 JSTS Pad deliberately stops at editing. It does **not** execute JavaScript or TypeScript, bundle Node or npm, run a compiler, provide a debugger or language server, perform automatic linting or structure validation, embed a terminal, or manage projects/workspaces.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/pythoine/.github/main/screenshots/jsts-pad/launcher.png" alt="Launcher" width="400"/>
-  <img src="https://raw.githubusercontent.com/pythoine/.github/main/screenshots/jsts-pad/editor.png" alt="Editor" width="400"/>
+  <img src="https://raw.githubusercontent.com/pythoine/pythoine.github.io/main/screenshots/jsts-pad/launcher.png" alt="Launcher" width="400"/>
+  <img src="https://raw.githubusercontent.com/pythoine/pythoine.github.io/main/screenshots/jsts-pad/editor.png" alt="Editor" width="400"/>
 </p>
 
 ## Highlights
