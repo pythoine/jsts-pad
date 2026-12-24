@@ -16,10 +16,10 @@ if str(ROOT) not in sys.path:
 
 from jsts_pad.source_manifest import verify_source_manifest
 
-VERSION = "0.2.9"
+VERSION = "0.3.0"
 REPOSITORY = "https://github.com/pythoine/jsts-pad"
 LICENSE_SHA256 = "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986"
-README_NORMALISED_SHA256 = "9aaa1b059a3c7619ed53c6546a42c77b4c27020911c83b02faa2f57cd6137261"
+README_NORMALISED_SHA256 = "3c913703e26018cd378e09c08924ccfa0bfa7d60fafc93b08777ddca3ad29c61"
 ERRORS: list[str] = []
 
 
@@ -29,7 +29,7 @@ def check(condition: bool, message: str) -> None:
 
 
 def main() -> int:
-    # 0.2.9 source-root corrective contract.
+    # 0.3.0 source-root corrective contract.
     expected_root = {
         "README.md",
         "LICENSE",
@@ -37,7 +37,7 @@ def main() -> int:
         "suite-pythoine-component.json",
         "jsts_pad",
     }
-    check({path.name for path in ROOT.iterdir()} == expected_root, "0.2.9 source-root contract mismatch")
+    check({path.name for path in ROOT.iterdir()} == expected_root, "0.3.0 source-root contract mismatch")
     check((ROOT / "README.md").is_file(), "source-root README.md missing")
     check((ROOT / "LICENSE").is_file(), "source-root LICENSE missing")
     check(not (PKG / "LICENSE").exists(), "duplicate package-local LICENSE remains")
@@ -52,14 +52,14 @@ def main() -> int:
     internal_readme = (PKG / "docs" / "README.md").read_text(encoding="utf-8")
     security_doc = (PKG / "docs" / "SECURITY_AUDIT.md").read_text(encoding="utf-8")
     appearance_doc = (PKG / "docs" / "APPEARANCE.md").read_text(encoding="utf-8")
-    check("Version: **0.2.9**" in internal_readme, "0.2.9 internal README version is stale")
-    check("five items at its outer root" in internal_readme, "0.2.9 internal source-root description is stale")
+    check("Version: **0.3.0**" in internal_readme, "0.3.0 internal README version is stale")
+    check("five items at its outer root" in internal_readme, "0.3.0 internal source-root description is stale")
     for entry in ("README.md", "LICENSE", "main.py", "suite-pythoine-component.json", "jsts_pad/"):
         check(entry in internal_readme, f"internal source-root description missing {entry}")
     check("jsts_pad\\windows\\run-jsts-pad.cmd" in internal_readme, "Windows Portable launcher is undocumented internally")
     check(
-        "JSTS Pad 0.2.9 intentionally minimizes execution surface." in security_doc,
-        "0.2.9 security audit wording is stale",
+        "JSTS Pad 0.3.0 intentionally minimizes execution surface." in security_doc,
+        "0.3.0 security audit wording is stale",
     )
     check("bundled AppImage, PyInstaller, Fedora or other packaging/build machinery" in security_doc,
           "security audit must record packaging removal")
@@ -94,7 +94,7 @@ def main() -> int:
     check("application.setDesktopFileName(\"jsts-pad\")" in app, "runtime desktop basename changed unexpectedly")
     check("https://github.com/brunonlinespace/jsts-pad" not in app, "old application repository URL remains")
 
-    # Public README 0.2.8 corrected baseline; 0.2.9 changes version and the authorised runner path only.
+    # Public README: user-edited 0.2.9 baseline plus authorised sidebar and version corrections.
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     check(f"Current release: **{VERSION}**" in readme, "public README version is stale")
     check(f"Repository: <{REPOSITORY}>" in readme, "public README repository is stale")
@@ -109,7 +109,7 @@ def main() -> int:
     if README_NORMALISED_SHA256 != "9194ec5161dc48ab2880406e5ab5ee92afd49255661956a08a25185d8f853e12":
         normalised = readme.replace(VERSION, "<VERSION>")
         check(hashlib.sha256(normalised.encode("utf-8")).hexdigest() == README_NORMALISED_SHA256,
-              "0.2.9 locked README baseline changed")
+              "0.3.0 locked README baseline changed")
 
     # Portable launchers.
     linux_runner = PKG / "portable" / "run-jsts-pad.sh"
@@ -219,12 +219,12 @@ def main() -> int:
 
     # Current QA section remains authoritative.
     qa_text = (PKG / "docs" / "QA.md").read_text(encoding="utf-8")
-    current_heading = "## Current 0.2.9 acceptance — authoritative"
+    current_heading = "## Current 0.3.0 acceptance — authoritative"
     historical_heading = "## Historical release-specific QA records — not current acceptance"
     check(current_heading in qa_text and historical_heading in qa_text, "current/historical QA boundary missing")
     if current_heading in qa_text and historical_heading in qa_text:
         current_qa = qa_text[qa_text.index(current_heading):qa_text.index(historical_heading)]
-        check("only hides the sidebar" in current_qa, "current QA must describe transient sidebar close")
+        check("only hides the sidebar" in current_qa, "current QA must describe sidebar close without changing placement")
         check("Ctrl+Shift+E" in current_qa and "Properties** / **Delete File** have no shortcut" in current_qa,
               "current shortcut QA is stale")
         check("README.md`, `LICENSE`, `main.py`" in current_qa and "jsts_pad/" in current_qa and "windows/" not in current_qa.split("with no cache", 1)[0],

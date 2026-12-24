@@ -38,7 +38,7 @@ class AuditClosureTests(unittest.TestCase):
 
     def test_current_qa_is_authoritative_and_old_conflicts_are_historical(self):
         qa = (PKG / "docs/QA.md").read_text(encoding="utf-8")
-        current = qa.index("## Current 0.2.9 acceptance — authoritative")
+        current = qa.index("## Current 0.3.0 acceptance — authoritative")
         historical = qa.index("## Historical release-specific QA records — not current acceptance")
         self.assertLess(current, historical)
         self.assertIn("only hides the sidebar", qa[current:historical])
@@ -53,9 +53,9 @@ class AuditClosureTests(unittest.TestCase):
         internal = (PKG / "docs/README.md").read_text(encoding="utf-8")
         security = (PKG / "docs/SECURITY_AUDIT.md").read_text(encoding="utf-8")
         themes = (PKG / "docs/APPEARANCE.md").read_text(encoding="utf-8")
-        self.assertIn("Version: **0.2.9**", internal)
+        self.assertIn("Version: **0.3.0**", internal)
         self.assertFalse((PKG / "docs/BUILDING.md").exists())
-        self.assertIn("JSTS Pad 0.2.9 intentionally minimizes execution surface.", security)
+        self.assertIn("JSTS Pad 0.3.0 intentionally minimizes execution surface.", security)
         self.assertNotIn("experimental source release", security)
         self.assertIn("application chrome only", themes)
         self.assertIn("View → Dark Editor", themes)

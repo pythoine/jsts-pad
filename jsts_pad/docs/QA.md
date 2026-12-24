@@ -1,8 +1,8 @@
 # JSTS Pad QA
 
-## Current 0.2.9 acceptance — authoritative
+## Current 0.3.0 acceptance — authoritative
 
-This section is the authoritative acceptance checklist for current JSTS Pad 0.2.9 behavior. Historical release-specific checks are retained below as records only; where an older check conflicts with this section, **this section wins**.
+This section is the authoritative acceptance checklist for current JSTS Pad 0.3.0 behavior. Historical release-specific checks are retained below as records only; where an older check conflicts with this section, **this section wins**.
 
 ### Automated gate
 
@@ -26,8 +26,8 @@ The current gate covers document profiles, templates, Library data, shared prefe
 8. Confirm **View → Appearance → System / Dark / Light** is available in source/Portable and remains independent from **Dark Editor**.
 9. Confirm the toolbar provides **File / Edit / View / Library / Help** plus **Comment** and **Duplicate**; Comment/Duplicate are disabled with no active document and follow View Only state.
 10. Confirm **View → File Drag and Drop** contains **Opens on Active Window** and **Opens on New Window** and persists the choice.
-11. Select **Left Sidebar**, click the Library `×`, and confirm it **only hides the sidebar**: Left Sidebar remains the saved/checked placement. `Ctrl+L` restores it. Repeat for Right Sidebar.
-12. Select **Floating Only** and confirm `Ctrl+L` opens/closes the floating Library without changing placement.
+11. Select **Left Sidebar**, click the Library `×`, and confirm it **only hides the sidebar**: Left Sidebar remains the saved/checked placement. Restart JSTS and open a document: the sidebar remains hidden. `F9` restores it; restart and confirm it stays shown. Repeat for Right Sidebar.
+12. Select **Floating Only** and confirm `F9` opens/closes the floating Library without changing placement, including with focus inside the floating dialog. Confirm `Shift+F9` cycles Left → Floating → Right → Floating → Left (also after restarting between the two floating phases). Confirm the Start screen does not change the saved visibility.
 13. Confirm an embedded sidebar uses the catalogue drop-down and omits custom-snippet management buttons; the floating Library remains tabbed and retains full Add/Edit/Remove/Manage controls.
 14. Confirm Library defaults to **Favourites** only when the active document type has at least one visible favourite; otherwise it defaults to **All**. Removing the last favourite while viewing Favourites falls back to All.
 15. Confirm duplicate visible custom-snippet names remain independently editable/removable, and new categories named `All` or `Favourites` (any case) are rejected.
@@ -55,7 +55,7 @@ The current gate covers document profiles, templates, Library data, shared prefe
 37. Simulate/uncover a preference persistence failure and confirm one warning is shown for the failure episode, current in-memory state remains usable, and a later successful save persists the latest authoritative state.
 38. Launch with a nonexistent/unreadable startup path and confirm JSTS returns to the canonical Start state rather than a partially active document state.
 39. Confirm **F1 / Help → Documentation** opens the canonical public root `README.md` (or its identical packaged AppImage copy) without network access.
-40. Confirm About identifies **JSTS Pad 0.2.9**; the Suite component declares `desktop_id: jsts-pad` and `appstream_id: io.github.brunonlinespace.jsts-pad`; those desktop/AppStream fields remain declarations for external generic packaging; **Friendly. Fast. Focused.** and the no-execution/lint/source-check scope remain unchanged.
+40. Confirm About identifies **JSTS Pad 0.3.0**; the Suite component declares `desktop_id: jsts-pad` and `appstream_id: io.github.brunonlinespace.jsts-pad`; those desktop/AppStream fields remain declarations for external generic packaging; **Friendly. Fast. Focused.** and the no-execution/lint/source-check scope remain unchanged.
 41. Verify System/Dark/Light application appearance through the application-owned resources in Portable/source. Native packaged-runtime parity remains an external factory/platform validation step. Confirm official transparent JSTS artwork is unchanged.
 42. On Linux, confirm **Documentation**, GitHub/Issues, **Open Containing Folder** and ordinary host opening still use the native freedesktop path (`xdg-open`, with `gio open` fallback), and that external-editor desktop fallback is used only after `xdg-mime` confirms it is not JSTS.
 43. On native Windows validation, confirm Documentation/files/folders/HTTPS URLs use the Windows shell association, **Open in External Editor** honours `JSTS_PAD_EDITOR` then known editors with Notepad as a safe final fallback, and an override pointing to `jsts-pad.exe` is rejected. Do not mark this item passed from source simulation alone.

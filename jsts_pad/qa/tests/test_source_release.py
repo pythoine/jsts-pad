@@ -30,7 +30,7 @@ class SourceReleaseTests(unittest.TestCase):
 
     def test_root_public_readme_contract(self):
         text=(ROOT/'README.md').read_text(encoding='utf-8')
-        self.assertIn('Current release: **0.2.9**',text)
+        self.assertIn('Current release: **0.3.0**',text)
         self.assertIn('Repository: <https://github.com/pythoine/jsts-pad>',text)
         links=text[text.index('## Links'):]
         expected=[
@@ -47,7 +47,7 @@ class SourceReleaseTests(unittest.TestCase):
     def test_suite_component_manifest(self):
         data=json.loads((ROOT/'suite-pythoine-component.json').read_text(encoding='utf-8'))
         self.assertEqual(data['id'],'jsts-pad')
-        self.assertEqual(data['version'],'0.2.9')
+        self.assertEqual(data['version'],'0.3.0')
         self.assertEqual(data['repository'],'https://github.com/pythoine/jsts-pad')
         self.assertEqual(data['portable_command'],['main.py'])
         self.assertEqual(data['desktop_id'],'jsts-pad')
@@ -68,7 +68,7 @@ class SourceReleaseTests(unittest.TestCase):
                 cwd=temp_dir,env=env,text=True,capture_output=True,timeout=15,check=False,
             )
             self.assertEqual(result.returncode,0,result.stderr)
-            self.assertEqual(result.stdout,'JSTS Pad 0.2.9\n')
+            self.assertEqual(result.stdout,'JSTS Pad 0.3.0\n')
             self.assertEqual(result.stderr,'')
             self.assertFalse((Path(temp_dir)/'.config').exists())
 
@@ -135,10 +135,10 @@ class SourceReleaseTests(unittest.TestCase):
         for token in ('*.AppImage','*.build-info.txt','*.build-python-lock.txt','dist/','build/'):
             self.assertNotIn(token,text)
 
-    def test_current_release_documents_identify_029(self):
-        self.assertTrue((PKG/'docs/RELEASE_NOTES.md').read_text(encoding='utf-8').startswith('# JSTS Pad 0.2.9'))
-        self.assertTrue((PKG/'docs/RELEASE_AUDIT.md').read_text(encoding='utf-8').startswith('# JSTS Pad 0.2.9'))
-        self.assertIn('## 0.2.9 — 2026-12-13',(PKG/'docs/CHANGELOG.md').read_text(encoding='utf-8'))
+    def test_current_release_documents_identify_030(self):
+        self.assertTrue((PKG/'docs/RELEASE_NOTES.md').read_text(encoding='utf-8').startswith('# JSTS Pad 0.3.0'))
+        self.assertTrue((PKG/'docs/RELEASE_AUDIT.md').read_text(encoding='utf-8').startswith('# JSTS Pad 0.3.0'))
+        self.assertIn('## 0.3.0 — 2026-12-24',(PKG/'docs/CHANGELOG.md').read_text(encoding='utf-8'))
 
     def test_source_tree_contains_no_symlinks(self):
         self.assertEqual([p for p in ROOT.rglob('*') if p.is_symlink()],[])

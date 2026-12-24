@@ -87,7 +87,8 @@ class SourceContractTests(unittest.TestCase):
             'QKeySequence("F2")',
             'QKeySequence("Ctrl+Shift+D")',
             'QKeySequence("Ctrl+Shift+O")',
-            'QKeySequence("Ctrl+L")',
+            'QKeySequence("F9")',
+            'QKeySequence("Shift+F9")',
         ):
             self.assertIn(token,src)
         self.assertNotIn('QKeySequence("Ctrl+Delete")',src)
@@ -296,7 +297,7 @@ class SourceContractTests(unittest.TestCase):
         self.assertIn('self._library_sidebar_shortcut_hidden = True',close)
         self.assertIn('self._apply_library_sidebar_position()',close)
         self.assertNotIn('set_library_sidebar_position',close)
-        self.assertNotIn('_save_preferences()',close)
+        self.assertIn('_save_preferences()',close)
         sidebar_init=src[src.index('class LibraryPanel'):src.index('class LibraryDialog')]
         self.assertIn('if not self.sidebar_mode:',sidebar_init)
         self.assertIn('self.add_custom_button = None',sidebar_init)
@@ -359,7 +360,7 @@ class SourceContractTests(unittest.TestCase):
 
     def test_r023_current_qa_supersedes_historical_conflicts(self):
         qa=(PKG/'docs/QA.md').read_text()
-        current='## Current 0.2.9 acceptance — authoritative'
+        current='## Current 0.3.0 acceptance — authoritative'
         historical='## Historical release-specific QA records — not current acceptance'
         self.assertIn(current, qa)
         self.assertIn(historical, qa)

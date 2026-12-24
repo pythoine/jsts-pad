@@ -7,7 +7,7 @@ JSTS Pad is a lightweight, source-only PyQt6 editor for the JavaScript family:
 - JSX: `.jsx`
 - TSX: `.tsx`
 
-Version: **0.2.9**
+Version: **0.3.0**
 
 JSTS Pad deliberately stops at editing. It does **not** execute source, bundle Node or npm, provide a debugger, language server, package manager, embedded terminal, project/workspace system, or Qt WebEngine.
 
@@ -35,7 +35,7 @@ The factory preference is **Always Ask**. A user can set a default type/template
 
 The Start state shares the same workspace slot as the editor, so **View → Layout** is honoured before a document is opened as well as afterward. The selected Find bar remains visible but disabled until a document is active. **View → Dark Editor** is enabled by default and independently controls only the editor canvas plus its matching syntax/search/bracket palette. On the Start screen, all **Edit** menu commands also remain visible but disabled until a document is active.
 
-The embedded Library is hidden on the Start screen. With a document active, **View → Library** can place it left or right; embedded sidebars use a compact catalogue drop-down and × close control, while the floating Library remains tabbed. `Ctrl+L` toggles whichever Library presentation the user selected without changing a Left/Right placement preference. In Split layouts the Find bar is confined to the editor column so the selected Library sidebar spans the full workspace height. Document type remains available from **File → Document Type** rather than as a permanent toolbar shortcut. The permanent toolbar keeps only the code-editing shortcuts **Comment** and **Duplicate**. JSTS Pad performs no automatic syntax/structure/lint check; validation is deliberately the user/toolchain responsibility.
+The embedded Library is hidden on the Start screen. With a document active, **View → Library** can place it left or right; embedded sidebars use a compact catalogue drop-down and × close control, while the floating Library remains tabbed. `F9` toggles whichever Library presentation the user selected without changing a Left/Right placement preference. Embedded sidebar visibility is saved across launches, including when closed with ×. `Shift+F9` cycles Left → Floating → Right → Floating → Left with a document active. In Split layouts the Find bar is confined to the editor column so the selected Library sidebar spans the full workspace height. Document type remains available from **File → Document Type** rather than as a permanent toolbar shortcut. The permanent toolbar keeps only the code-editing shortcuts **Comment** and **Duplicate**. JSTS Pad performs no automatic syntax/structure/lint check; validation is deliberately the user/toolchain responsibility.
 
 ## Current file/Library shortcuts
 
@@ -44,7 +44,8 @@ The embedded Library is hidden on the Start screen. With a document active, **Vi
 - Delete File — no keybinding
 - `Ctrl+Shift+D` — Duplicate File
 - `Ctrl+Shift+O` — Open Containing Folder
-- `Ctrl+L` — toggle the selected Library presentation
+- `F9` — toggle the selected Library presentation
+- `Shift+F9` — cycle Library placement
 
 ## Source tree
 

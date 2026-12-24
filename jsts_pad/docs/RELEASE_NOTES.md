@@ -1,13 +1,11 @@
-# JSTS Pad 0.2.9 — Source Root Layout Corrective
+# JSTS Pad 0.3.0 — Library Sidebar Corrective
 
-Built directly from canonical JSTS Pad 0.2.8.
+Built from the supplied manually edited JSTS Pad 0.2.9 source archive.
 
-## Changes
+- Remember hidden/shown embedded Library state on restart, for both Left and Right placement, via the existing shared preferences.
+- F9 replaces Ctrl+L; Shift+F9 cycles Left → Floating → Right → Floating → Left.
+- Both actions work from the modeless floating Library. The next side is persisted to distinguish the two floating phases.
+- With no active document, the existing Start screen and Library action availability are unchanged.
+- Preserve the user-edited public README apart from sidebar/shortcut wording and version references.
+- No other application, appearance, packaging, source-root, launcher or identity changes (apart from version).
 
-- Moves the Windows Portable launcher from the erroneous second root folder `windows/` to `jsts_pad/windows/run-jsts-pad.cmd`.
-- Restores the one-folder-at-root source contract: the only source-root directory is `jsts_pad/`.
-- Updates the Windows launcher root resolution so it still delegates to canonical root `main.py`, preferring `py -3` and falling back to `python`.
-- Updates current QA, source-root checks and complete-tree source-manifest coverage for the corrected layout.
-- Preserves every other 0.2.8 repository, LICENSE, README, packaging-removal, application, appearance, identity, dependency and runtime behavior unchanged.
-
-No native Windows artifact acceptance is claimed by this source corrective.

@@ -17,7 +17,7 @@
     "main.py"
   ],
   "icon": "jsts_pad/assets/icons/jsts-pad.png",
-  "version": "0.2.9",
+  "version": "0.3.0",
   "publisher": "brunonlinespace",
   "repository": "https://github.com/pythoine/jsts-pad",
   "desktop_id": "jsts-pad",

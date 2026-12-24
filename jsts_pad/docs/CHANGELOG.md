@@ -1,3 +1,9 @@
+## 0.3.0 — 2026-12-24
+
+- Persist embedded Library visibility independently of left/right placement.
+- Replace Ctrl+L with F9 to toggle the selected Library; Shift+F9 cycles Left → Floating → Right → Floating → Left, including from the floating dialog.
+- Preserve the manually edited public README except authorised sidebar and version corrections.
+
 ## 0.2.9 — 2026-12-13
 
 - Corrected the 0.2.8 source-root layout so `jsts_pad/` is again the only root-level directory.

@@ -1,21 +1,18 @@
-# JSTS Pad 0.2.9 — Source Root Layout audit
+# JSTS Pad 0.3.0 — Library Sidebar Corrective audit
 
 ## Scope
 
-0.2.9 is a single-purpose corrective built directly from canonical 0.2.8. It fixes the erroneous second root-level `windows/` folder introduced in 0.2.8. No unrelated application or source-distribution change is authorised.
+Exact parent: user-supplied JSTS-Pad-0.2.9-readme2.zip (SHA-256 d0feafe88e84060d8eb56eecdaab987f3b6131ec81f326bb65db48cd5fc18bee). Sidebar behaviour follows Sheepy Pad 0.5.4 while retaining JSTS's existing Start-screen and shared-preference contracts.
 
-## Corrective result
-
-- The source root contains exactly `README.md`, `LICENSE`, `main.py`, `suite-pythoine-component.json` and the single directory `jsts_pad/`.
-- The Windows Portable launcher now lives at `jsts_pad/windows/run-jsts-pad.cmd`.
-- The launcher resolves canonical root `main.py` two levels above its own directory and retains the 0.2.8 `py -3` then `python` behavior, quoted path handling, and no installer/build/system-modification behavior.
-- The repository migration, root LICENSE, packaging removal and authorised root README corrections from 0.2.8 are otherwise preserved unchanged.
-- QA and `SOURCE_MANIFEST.sha256` enforce the one-root-folder layout.
-
-## Public README lock
-
-The corrected 0.2.8 README remains the locked content baseline. 0.2.9 changes only permitted version occurrences plus the explicitly required Windows Portable launcher path from `windows\run-jsts-pad.cmd` to `jsts_pad\windows\run-jsts-pad.cmd`.
+The parent source manifest passed; its static release check reported a stale locked README hash after the user's manual edits. The public README is now locked to that supplied content plus only the authorised version and Library corrections.
 
 ## Validation boundary
 
-Source/automated validation proves the corrected tree shape, runner contract, hashes and application regressions. It does not certify a native Windows artifact.
+The retained source gates and new sidebar regressions verify the source contract. Native desktop and Windows artifact acceptance remain separate platform checks.
+
+## Automated results
+
+- 179/179 tests passed using real PyQt6 widgets on the Linux offscreen Qt platform (169 retained tests and 10 new sidebar regressions).
+- Dependency-free gate: 169 passed, 10 Qt-only tests skipped; static release checker passed.
+- New tests cover F9 and Shift+F9 keyboard events, floating dialog focus, both menu modes, both sidebar sides, close-button persistence, startup via a file or default document, restart via a new preference store, invalid/legacy preference defaults, Start-screen suppression, explicit placement, and shared-window persistence.
+- Only application logic in app.py and the release version in __init__.py change; other changed files are the authorised README, component version, QA and release documentation/manifest. The licence, artwork, theme styles, all other runtime modules and Linux/Windows launchers are unchanged.

@@ -1084,6 +1084,9 @@ class LibraryDialog(QDialog):
         self.setWindowTitle(app_dialog_title("Library"))
         self.setWindowIcon(window.windowIcon())
         self.setModal(False)
+        # Reuse the same shortcuts while the modeless Library has focus.
+        self.addAction(window.library_action)
+        self.addAction(window.library_cycle_action)
         self.setMinimumSize(760, 540)
 
         layout = QVBoxLayout(self)
@@ -1120,7 +1123,6 @@ class JSTSPadWindow(QMainWindow):
         self.file_disk_snapshot: FileSnapshot | None = None
         self.document_type = "javascript"
         self.document_active = False
-        self._library_sidebar_shortcut_hidden = False
         self._loading = False
         self.view_only = False
         self._view_only_edit_notice_shown = False
@@ -1206,6 +1208,8 @@ class JSTSPadWindow(QMainWindow):
         self.use_app_menu = True
         self.layout_mode = 1
         self.library_sidebar_position = "disabled"
+        self.library_cycle_next_sidebar = "left"
+        self._library_sidebar_shortcut_hidden = False
         self.drop_open_mode = "active_window"
         fixed = QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
         self.font_family = fixed.family()
@@ -1249,6 +1253,11 @@ class JSTSPadWindow(QMainWindow):
         sidebar_position = loaded.get("library_sidebar_position")
         if sidebar_position in ("disabled", "left", "right"):
             self.library_sidebar_position = str(sidebar_position)
+        if loaded.get("library_cycle_next_sidebar") in ("left", "right"):
+            self.library_cycle_next_sidebar = str(loaded["library_cycle_next_sidebar"])
+        self._library_sidebar_shortcut_hidden = boolean_value(
+            "library_sidebar_hidden", False
+        )
         if loaded.get("drop_open_mode") in ("active_window", "new_window"):
             self.drop_open_mode = str(loaded["drop_open_mode"])
 
@@ -1298,6 +1307,8 @@ class JSTSPadWindow(QMainWindow):
             "use_app_menu": self.use_app_menu,
             "layout_mode": self.layout_mode,
             "library_sidebar_position": self.library_sidebar_position,
+            "library_cycle_next_sidebar": self.library_cycle_next_sidebar,
+            "library_sidebar_hidden": self._library_sidebar_shortcut_hidden,
             "drop_open_mode": self.drop_open_mode,
             "font_family": self.font_family,
             "font_size": self.font_size,
@@ -2130,7 +2141,13 @@ class JSTSPadWindow(QMainWindow):
             self.library_menu,
             "Library...",
             self.toggle_library_visibility,
-            QKeySequence("Ctrl+L"),
+            QKeySequence("F9"),
+        )
+        self.library_cycle_action = self._add_action(
+            self.library_menu,
+            "Cycle Library Placement",
+            self.cycle_library_position,
+            QKeySequence("Shift+F9"),
         )
         self.add_custom_snippet_action = self._add_action(
             self.library_menu,
@@ -2412,6 +2429,10 @@ class JSTSPadWindow(QMainWindow):
     def set_library_sidebar_position(self, position: str) -> None:
         if position not in ("disabled", "left", "right"):
             return
+        if position == "disabled" and self.library_sidebar_position in ("left", "right"):
+            self.library_cycle_next_sidebar = (
+                "right" if self.library_sidebar_position == "left" else "left"
+            )
         self.library_sidebar_position = position
         # A direct View-menu placement choice is authoritative and makes the
         # selected embedded Library visible again when a document is active.
@@ -2424,11 +2445,12 @@ class JSTSPadWindow(QMainWindow):
         self._save_preferences()
 
     def close_library_sidebar(self) -> None:
-        """Hide the embedded Library without changing its saved placement."""
+        """Persistently hide the embedded Library without changing its placement."""
         if self.library_sidebar_position not in ("left", "right"):
             return
         self._library_sidebar_shortcut_hidden = True
         self._apply_library_sidebar_position()
+        self._save_preferences()
 
     def _apply_library_sidebar_position(self) -> None:
         position = self.library_sidebar_position
@@ -4294,12 +4316,26 @@ class JSTSPadWindow(QMainWindow):
                 not self._library_sidebar_shortcut_hidden
             )
             self._apply_library_sidebar_position()
+            self._save_preferences()
             return
 
         if self.library_dialog is not None and self.library_dialog.isVisible():
             self.library_dialog.close()
             return
         self.show_library()
+
+    def cycle_library_position(self) -> None:
+        """Cycle Left → Floating → Right → Floating → Left."""
+        if not self.document_active:
+            return
+        if self.library_sidebar_position in ("left", "right"):
+            self.set_library_sidebar_position("disabled")
+            self.show_library()
+        else:
+            if self.library_dialog is not None and self.library_dialog.isVisible():
+                self.library_dialog.close()
+                self.activateWindow()
+            self.set_library_sidebar_position(self.library_cycle_next_sidebar)
 
     def show_library(self) -> None:
         if self.library_dialog is None:
@@ -4352,6 +4388,7 @@ class JSTSPadWindow(QMainWindow):
         self.document_type_file_menu.setEnabled(has_document)
         self.library_menu.setEnabled(True)
         self.library_action.setEnabled(has_document)
+        self.library_cycle_action.setEnabled(has_document)
         self.favourites_menu.setEnabled(has_document)
         self.add_custom_snippet_action.setEnabled(True)
         self.manage_custom_snippets_action.setEnabled(True)
@@ -4663,7 +4700,10 @@ class JSTSPadWindow(QMainWindow):
         add_section(
             right_column,
             "Library",
-            (("Toggle Library", "Ctrl+L"),),
+            (
+                ("Toggle Library", "F9"),
+                ("Cycle Library Placement", "Shift+F9"),
+            ),
         )
         right_column.addStretch(1)
 

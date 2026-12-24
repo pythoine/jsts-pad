@@ -14,7 +14,7 @@
 
 JSTS Pad is a lightweight standalone source editor for the JavaScript family, built with Python and PyQt6. It focuses on direct editing of ordinary JavaScript, TypeScript, JSX and TSX files, with language-aware syntax colouring, code-oriented editing, reusable templates and a searchable insertion Library.
 
-Current release: **0.2.9**
+Current release: **0.3.0**
 
 Repository: <https://github.com/pythoine/jsts-pad>
 
@@ -106,9 +106,9 @@ The Start screen and active editor share the same workspace slot, so the selecte
 - **Right Sidebar**
 - **Floating Only**
 
-Embedded sidebars use a compact catalogue drop-down and a small **×** close control. The × only hides the current sidebar; it does not change the saved Left/Right placement. `Ctrl+L` restores or hides the selected Library presentation.
+Embedded sidebars use a compact catalogue drop-down and a small **×** close control. The × hides the current sidebar and saves its hidden state across launches; it does not change the saved Left/Right placement. `F9` restores or hides the selected Library presentation. `Shift+F9` cycles Left Sidebar → Floating → Right Sidebar → Floating → Left Sidebar.
 
-The embedded Library is hidden while **Start a Document** is active and returns automatically when a document becomes active.
+The embedded Library is hidden while **Start a Document** is active. When a document becomes active, the saved sidebar visibility is respected.
 
 The floating Library remains the full management surface, including custom snippet creation, editing, removal and management.
 
@@ -294,9 +294,9 @@ The editor palette is independent from application chrome.
 The Linux AppImage additionally provides Breeze-inspired dark/light application styling through **View → Dark Mode**. One-launch AppImage theme overrides are also available:
 
 ```bash
-./JSTS-Pad-0.2.9-x86_64.AppImage --appimage-theme=dark
-./JSTS-Pad-0.2.9-x86_64.AppImage --appimage-theme=light
-./JSTS-Pad-0.2.9-x86_64.AppImage --appimage-theme=system
+./JSTS-Pad-0.3.0-x86_64.AppImage --appimage-theme=dark
+./JSTS-Pad-0.3.0-x86_64.AppImage --appimage-theme=light
+./JSTS-Pad-0.3.0-x86_64.AppImage --appimage-theme=system
 ```
 
 Source/portable mode otherwise uses the normal host Qt appearance while retaining the independent Dark Editor choice.
@@ -330,7 +330,8 @@ Source/portable mode otherwise uses the normal host Qt appearance while retainin
 | `Esc` | Clear Find |
 | `Ctrl+H` | Replace… |
 | `Ctrl+G` | Go To Line… |
-| `Ctrl+L` | Toggle selected Library presentation |
+| `F9` | Toggle selected Library presentation |
+| `Shift+F9` | Cycle Library placement |
 | `F1` | Documentation |
 
 **Properties** and **Delete File** intentionally have no keyboard shortcut.
@@ -387,7 +388,7 @@ Windows:
 %APPDATA%/brunonlinespace/jsts-pad/jsts-pad.json
 ```
 
-Preferences include interface layout, Library placement, drag-and-drop behavior, editor appearance/font choices, custom snippets, custom templates, favourites and new-document defaults.
+Preferences include interface layout, Library placement and sidebar visibility, drag-and-drop behavior, editor appearance/font choices, custom snippets, custom templates, favourites and new-document defaults.
 
 JSTS Pad does not import another Pad application's preferences implicitly.
 
